@@ -18,7 +18,7 @@ const natCmp = (a, b) => String(a ?? '').localeCompare(String(b ?? ''), undefine
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform);
 const MOD = IS_MAC ? '⌘' : 'Ctrl+';
-const STATUS = { pending: 'Pending', arrived: 'Arrived', absent: 'Absent' };
+const STATUS = { arrived: 'Checked-in', pending: 'Pending', absent: 'Absent', standby: 'Standby' };
 const STORE_KEY = 'rsvp-table-planner:v1';
 const PREF_KEY = 'rsvp-table-planner:prefs';
 const WORK_KEY = 'rsvp-table-planner:work';
@@ -78,7 +78,7 @@ function demoData() {
   for (let k = 0; k < 4; k++) guests.push({ id: gid(), name: name(), org: orgFor(k * 3), table: null, oic: pick(OICS), status: 'pending', type: 'guest', checkedInAt: null });
   let si = 1;
   for (const [pool, c] of [['PA', 8], ['FOHK', 6], ['Staff', 4]]) {
-    for (let k = 0; k < c; k++) guests.push({ id: `S${String(si++).padStart(3, '0')}`, name: name(), org: pool === 'Staff' ? 'Event Team' : '', remark: pool, table: null, oic: pick(OICS), status: 'pending', type: 'standby', checkedInAt: null });
+    for (let k = 0; k < c; k++) guests.push({ id: `S${String(si++).padStart(3, '0')}`, name: name(), org: pool === 'Staff' ? 'Event Team' : '', remark: pool, table: null, oic: pick(OICS), status: 'standby', type: 'standby', checkedInAt: null });
   }
   items.push(...demoDoors(boundaries));
   return { eventName: 'Annual Gala Dinner 2026', boundaries, items, guests, doorsSeeded: true };
@@ -87,6 +87,7 @@ function demoData() {
    (kept in front of any existing remark), and the field is dropped. */
 function migrateGroups(guests) {
   for (const g of guests) {
+    if (g.type === 'standby' && g.status === 'pending') g.status = 'standby';
     if (!('group' in g)) continue;
     const gr = String(g.group || '').trim(), rm = String(g.remark || '').trim();
     if (gr && rm.toLowerCase() !== gr.toLowerCase() && !rm.toLowerCase().startsWith(gr.toLowerCase())) g.remark = rm ? `${gr}, ${rm}` : gr;
@@ -131,6 +132,9 @@ const ui = {
   mode: prefs.mode || 'live', tool: 'select', split: prefs.split || 50,
   selItem: null,          // selected floor shape (design mode)
   focusTable: null,       // table id | '__none' | null — filters list + paste target
+  focusMore: [],
+  fStatuses: [],          // status chips chosen together (filter === 'multi')
+  hintHidden: !!prefs.hintHidden,   // map tips hidden (× on the tips, ? in the zoom bar brings them back)          // extra chosen tables (Shift/⌘-click on the map); focusTable is the first
   sel: new Set(), anchor: null,
   clip: null,             // { mode: 'copy' | 'cut', ids, tsv }
   view: { x: 0, y: 0, k: 1 },
@@ -151,7 +155,7 @@ function save() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => { try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch { /* quota */ } }, 150);
 }
-const savePrefs = () => localStorage.setItem(PREF_KEY, JSON.stringify({ mode: ui.mode, split: ui.split, workOpen: ui.workOpen, workH: ui.workH, workW: ui.workW, workMap: ui.workMap }));
+const savePrefs = () => localStorage.setItem(PREF_KEY, JSON.stringify({ mode: ui.mode, split: ui.split, workOpen: ui.workOpen, workH: ui.workH, workW: ui.workW, workMap: ui.workMap, hintHidden: ui.hintHidden }));
 const saveWork = () => localStorage.setItem(WORK_KEY, JSON.stringify(ui.work));
 
 function pushUndo() {
@@ -181,11 +185,12 @@ const shapeById = id => itemById(id) || boundaryById(id);
 const guestById = id => state.guests.find(g => g.id === id);
 const gmap = () => new Map(state.guests.map(g => [g.id, g]));
 const tableLabel = id => (id && itemById(id)?.label) || '';
-const focusLabel = () => ui.focusTable === '__none' ? 'Unassigned' : tableLabel(ui.focusTable);
+const focusIds = () => ui.focusTable && ui.focusTable !== '__none' ? [ui.focusTable, ...ui.focusMore] : [];
+const focusLabel = () => ui.focusTable === '__none' ? 'Unassigned' : focusIds().map(tableLabel).join(', ');
 
 function computeStats() {
   stats = new Map();
-  for (const t of tables()) stats.set(t.id, { seats: +t.seats || 0, assigned: 0, arrived: 0, pending: 0, absent: 0, guests: [] });
+  for (const t of tables()) stats.set(t.id, { seats: +t.seats || 0, assigned: 0, arrived: 0, pending: 0, absent: 0, standby: 0, guests: [] });
   for (const g of state.guests) {
     const s = g.table && stats.get(g.table);
     if (s) { s.assigned++; s[g.status]++; s.guests.push(g); } else if (g.table) g.table = null;
@@ -256,9 +261,10 @@ function visibleGuests() {
   let gs = state.guests;
   const f = ui.focusTable;
   if (f === '__none') gs = gs.filter(g => !g.table);
-  else if (f) gs = gs.filter(g => g.table === f);
+  else if (f) { const ts = new Set(focusIds()); gs = gs.filter(g => ts.has(g.table)); }
   switch (ui.filter) {
     case 'arrived': case 'pending': case 'absent': gs = gs.filter(g => g.status === ui.filter); break;
+    case 'multi': gs = gs.filter(g => ui.fStatuses.includes(g.status)); break;   // several status chips (Shift/⌘-click)
     case 'followup': gs = gs.filter(g => g.type !== 'standby' && g.status !== 'arrived'); break;
     case 'standby': gs = gs.filter(g => g.type === 'standby' && (ui.includeSeated || !g.table) && (ui.group === 'all' || poolKey(g) === ui.group)); break;
   }
@@ -269,12 +275,6 @@ function visibleGuests() {
   return gs;
 }
 
-function nextGuestId(prefix = 'G') {
-  const re = new RegExp(`^${prefix}(\\d+)$`, 'i');
-  let max = 0;
-  for (const g of state.guests) { const m = g.id.match(re); if (m) max = Math.max(max, +m[1]); }
-  return `${prefix}${String(max + 1).padStart(prefix === 'S' ? 3 : 4, '0')}`;
-}
 function nextTableLabel() {
   let max = 0;
   for (const t of tables()) { const m = String(t.label).match(/^T(\d+)$/i); if (m) max = Math.max(max, +m[1]); }
@@ -306,7 +306,8 @@ function prune() {
   if (ui.clip) { ui.clip.ids = ui.clip.ids.filter(id => ids.has(id)); if (!ui.clip.ids.length) ui.clip = null; }
   if (ui.selItem && !shapeById(ui.selItem)) ui.selItem = null;
   if (ui.work.some(id => !ids.has(id))) { ui.work = ui.work.filter(id => ids.has(id)); saveWork(); }
-  if (ui.focusTable && ui.focusTable !== '__none' && !itemById(ui.focusTable)) ui.focusTable = null;
+  if (ui.focusTable && ui.focusTable !== '__none' && !itemById(ui.focusTable)) ui.focusTable = ui.focusMore.shift() || null;
+  ui.focusMore = focusIds().length ? [...new Set(ui.focusMore)].filter(id => id !== ui.focusTable && itemById(id)) : [];
 }
 
 function renderHeader() {
@@ -315,7 +316,7 @@ function renderHeader() {
 }
 
 function hintText() {
-  if (ui.mode === 'live') return 'Click table = focus (filters the list) · double-click table = select its guests · double-click seat = select all with that status · drag empty space = lasso seats · drag seats onto a table to move';
+  if (ui.mode === 'live') return 'Click table = focus (filters the list) · Shift/⌘-click = choose several tables · double-click table = select its guests · double-click seat = select all with that status · drag empty space = lasso seats · drag seats onto a table to move';
   switch (ui.tool) {
     case 'boundary': return ui.draft ? 'Click to add corners · click the first point, double-click or Enter to finish · Esc to cancel' : 'Drag to draw a rectangular area, or click to start a custom shape';
     case 'round': case 'rect': case 'stage': return 'Click on the floor to place · Esc to cancel';
@@ -335,7 +336,10 @@ function renderToolbar() {
   $('#redoBtn').disabled = !hist.redo.length;
   $('#undoBtn').title = `Undo (${MOD}Z)`;
   $('#redoBtn').title = `Redo (${IS_MAC ? '⇧⌘Z' : 'Ctrl+Y'})`;
-  $('#mapHint').textContent = hintText();
+  $('#mapHint').hidden = ui.hintHidden;
+  $('#mapHint').innerHTML = `<span>${esc(hintText())}</span><button class="hint-x" data-hint="hide" title="Hide tips (? in the zoom bar shows them again)">×</button>`;
+  $('#hintToggle').classList.toggle('on', !ui.hintHidden);
+  $('#hintToggle').title = ui.hintHidden ? 'Show map tips' : 'Hide map tips';
   $('#split').style.setProperty('--split', ui.split + '%');
 }
 
@@ -466,7 +470,7 @@ function renderMap() {
     if (ui.dropTarget === t.id) cls.push('drop');
     if (matches && !s.guests.some(g => matches.has(g.id))) cls.push('dim');
     h += `<g class="${cls.join(' ')}" data-table="${t.id}" data-item="${t.id}">`;
-    if (ui.focusTable === t.id) h += shapeMarkup(t, 'ring', 26);
+    if (focusIds().includes(t.id)) h += shapeMarkup(t, 'ring', 26);
     h += shapeMarkup(t, 'top');
     const n = Math.max(t.seats, s.assigned);
     seatPositions(t, n).forEach(([x, y], i) => {
@@ -480,7 +484,7 @@ function renderMap() {
       if (matches?.has(g.id)) c.push('match');
       if (cutSet?.has(g.id)) c.push('cut');
       if (ui.sel.has(g.id)) c.push('sel');
-      h += `<circle class="${c.join(' ')}" data-guest="${esc(g.id)}" cx="${x}" cy="${y}" r="7"><title>${esc(`${g.name} · ${g.id}${g.org ? `\n${g.org}` : ''}\n${STATUS[g.status]}${g.oic ? ` · OIC ${g.oic}` : ''}${g.type === 'standby' ? ' · Standby' : ''}${g.remark ? `\nRemark: ${g.remark}` : ''}`)}</title></circle>`;
+      h += `<circle class="${c.join(' ')}" data-guest="${esc(g.id)}" cx="${x}" cy="${y}" r="7"><title>${esc(`${g.name} · ${g.id}${g.org ? `\n${g.org}` : ''}\n${STATUS[g.status]}${g.oic ? ` · OIC ${g.oic}` : ''}${g.type === 'standby' && g.status !== 'standby' ? ' · Standby' : ''}${g.remark ? `\nRemark: ${g.remark}` : ''}`)}</title></circle>`;
       if (g.remark) h += `<circle class="rmdot" cx="${x + 5.5}" cy="${y - 5.5}" r="2.8"/>`;
     });
     const ty = t.shape === 'round' ? t.y : t.y;
@@ -565,10 +569,32 @@ function renderFocusCard() {
   const el = $('#focusCard');
   const t = ui.focusTable && ui.focusTable !== '__none' ? itemById(ui.focusTable) : null;
   if (!t || ui.mode === 'design') { el.hidden = true; return; }
+  if (ui.focusMore.length) {                       // several tables chosen: one combined card
+    const ss = focusIds().map(id => stats.get(id)).filter(Boolean);
+    const sum = k => ss.reduce((n, x) => n + x[k], 0);
+    const guests = ss.flatMap(x => x.guests), missing = sum('missing');
+    el.hidden = false;
+    el.innerHTML = `
+    <div class="fc-head"><b>${ss.length} tables</b><span class="pill ${missing ? 'c-blue' : 'c-green'}">${missing ? `${missing} missing` : 'All checked-in'}</span><button class="x" data-fc="close" title="Clear focus">×</button></div>
+    <div class="fc-tables">${focusIds().map(id => `<span>${esc(tableLabel(id))}</span>`).join('')}</div>
+    <div class="fc-stats">
+      <div><b>${sum('seats')}</b><span>seats</span></div>
+      <div><b>${sum('arrived')}</b><span>checked in</span></div>
+      <div><b>${sum('empty')}</b><span>empty</span></div>
+      <div><b>${sum('assigned')}</b><span>assigned</span></div>
+    </div>
+    ${orgSummary(guests)}
+    <div class="fc-actions">
+      <button class="btn sm" data-fc="selall" ${guests.length ? '' : 'disabled'}>Select guests</button>
+      <button class="btn sm" data-fc="work" ${guests.length ? '' : 'disabled'} title="Add these tables' guests to the working list (W when nothing is selected)">+ Working list</button>
+    </div>
+    <div class="fc-note">Shift/${MOD}-click a table to add or remove it</div>`;
+    return;
+  }
   const s = stats.get(t.id);
   const pool = state.guests.filter(g => g.type === 'standby' && !g.table);
   const groups = poolGroups(pool);
-  const label = { green: 'All arrived', blue: `${s.missing} missing`, red: `${s.missing} missing`, none: 'No guests' }[s.color];
+  const label = { green: 'All checked-in', blue: `${s.missing} missing`, red: `${s.missing} missing`, none: 'No guests' }[s.color];
   el.hidden = false;
   el.innerHTML = `
     <div class="fc-head"><span class="dot c-${s.color}"></span><b>${esc(t.label)}</b><span class="pill c-${s.color}">${label}</span><button class="x" data-fc="close" title="Clear focus">×</button></div>
@@ -582,6 +608,7 @@ function renderFocusCard() {
     ${orgSummary(s.guests)}
     <div class="fc-actions">
       <button class="btn sm" data-fc="selall" ${s.assigned ? '' : 'disabled'}>Select guests</button>
+      <button class="btn sm" data-fc="work" ${s.assigned ? '' : 'disabled'} title="Add this table's guests to the working list (W when nothing is selected)">+ Working list</button>
     </div>
     <select class="fc-fill" data-fc="fill">
       <option value="">+ Seat a standby (${pool.length} available)…</option>
@@ -602,7 +629,7 @@ function renderFilters() {
     standby: count(g => g.type === 'standby' && !g.table),
   };
   $$('#filterChips [data-filter]').forEach(b => {
-    b.classList.toggle('on', b.dataset.filter === ui.filter);
+    b.classList.toggle('on', b.dataset.filter === ui.filter || (ui.filter === 'multi' && ui.fStatuses.includes(b.dataset.filter)));
     b.querySelector('i').textContent = counts[b.dataset.filter];
   });
 
@@ -621,7 +648,8 @@ function renderFilters() {
   const tf = $('#tableFilter');
   tf.innerHTML = `<option value="">All tables</option><option value="__none">Unassigned</option>` +
     sortedTables().map(t => `<option value="${t.id}">${esc(t.label)}</option>`).join('');
-  tf.value = ui.focusTable || '';
+  if (ui.focusMore.length) tf.insertAdjacentHTML('afterbegin', `<option value="__multi">${esc(focusLabel())}</option>`);
+  tf.value = ui.focusMore.length ? '__multi' : ui.focusTable || '';
   tf.classList.toggle('active', !!ui.focusTable);
 
   const orgCounts = new Map();
@@ -665,17 +693,16 @@ function rowHTML(g, opts, cutSet, workSet, inWorkTable) {
   const tsel = `<select class="tsel${none ? (isSb ? ' sbpick' : ' none') : ''}" data-id="${esc(g.id)}" title="Move / assign table">
     <option value="">${isSb ? 'Assign to table…' : '— Unassigned —'}</option>
     ${opts.map(o => `<option value="${o.id}"${o.id === g.table ? ' selected' : ''}>${esc(o.text)}</option>`).join('')}</select>`;
-  const ssel = `<select class="ssel st-${g.status}" data-id="${esc(g.id)}">${Object.entries(STATUS).map(([v, l]) => `<option value="${v}"${v === g.status ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
-  let act = g.status !== 'arrived'
-    ? `<button class="mini" data-checkin="${esc(g.id)}">Check in</button>`
-    : `<span class="time" title="Checked in">✓ ${fmtTime(g.checkedInAt)}</span>`;
+  // status is read-only here: it is kept up to date in the check-in system
+  const ssel = `<span class="ssel st-${g.status} ro" title="Status is updated in the check-in system">${STATUS[g.status]}</span>`;
+  let act = g.status === 'arrived' ? `<span class="time" title="Checked in">✓ ${fmtTime(g.checkedInAt)}</span>` : '';
   if (inWorkTable) act += `<button class="wrm" data-wrm="${esc(g.id)}" title="Remove from working list">×</button>`;
   const sel = ui.sel.has(g.id);
   const cls = [sel ? 'selected' : '', cutSet?.has(g.id) ? 'cut' : '', !inWorkTable && workSet?.has(g.id) ? 'inwork' : ''].join(' ');
   return `<tr data-id="${esc(g.id)}" draggable="true" class="${cls}">
     <td class="c-ck"><input type="checkbox" class="ck"${sel ? ' checked' : ''}></td>
     <td class="c-id"${!inWorkTable && workSet?.has(g.id) ? ' title="In working list"' : ''}>${hl(g.id)}</td>
-    <td class="c-name" title="${esc(g.name + (g.org ? `\n${g.org}` : ''))}"><div class="nm">${hl(g.name)}${isSb ? `<span class="tag sb">Standby</span>` : ''}</div>${g.org ? `<div class="org">${hl(g.org)}</div>` : ''}</td>
+    <td class="c-name" title="${esc(g.name + (g.org ? `\n${g.org}` : ''))}"><div class="nm">${hl(g.name)}${isSb && g.status !== 'standby' ? `<span class="tag sb" title="Standby guest">Standby</span>` : ''}</div>${g.org ? `<div class="org">${hl(g.org)}</div>` : ''}</td>
     <td class="c-remark" title="${esc(g.remark || '')}">${hl(g.remark || '')}</td>
     <td class="c-table">${tsel}</td>
     <td class="c-oic">${hl(g.oic)}</td>
@@ -684,7 +711,7 @@ function rowHTML(g, opts, cutSet, workSet, inWorkTable) {
 }
 
 function sortGuests(gs, { key, dir }) {
-  const ORDER = { arrived: 0, pending: 1, absent: 2 };
+  const ORDER = { arrived: 0, pending: 1, standby: 2, absent: 3 };
   const val = g => key === 'table' ? (tableLabel(g.table) || '￿') : key === 'org' ? (g.org || '￿') : key === 'remark' ? (g.remark || '￿') : g[key];
   return gs.slice().sort((a, b) => (key === 'status' ? ORDER[a.status] - ORDER[b.status] : natCmp(val(a), val(b))) * dir || natCmp(a.id, b.id));
 }
@@ -767,10 +794,10 @@ function renderWork() {
   });
   ui.workVisibleIds = shown.map(g => g.id);
   renderWorkFilters(gs, shown);
-  const c = { arrived: 0, pending: 0, absent: 0 };
+  const c = { arrived: 0, pending: 0, absent: 0, standby: 0 };
   gs.forEach(g => c[g.status]++);
   $('#workCount').textContent = gs.length;
-  $('#workSum').textContent = gs.length ? `${c.arrived} in · ${c.pending} pending · ${c.absent} absent` : 'drop guests here';
+  $('#workSum').textContent = gs.length ? `${c.arrived} checked-in · ${c.pending} pending · ${c.absent} absent${c.standby ? ` · ${c.standby} standby` : ''}` : 'drop guests here';
   const selInWork = shown.filter(g => ui.sel.has(g.id)).length;
   $('#workRemove').disabled = !selInWork;
   $('#workClear').disabled = !gs.length;
@@ -786,6 +813,19 @@ function renderWork() {
       : `<tr class="work-empty"><td colspan="8">Drag guests here from the list or the map, press <b>W</b> to add the selected guests, or paste (${MOD}V) copied guests.</td></tr>`;
   } finally { ui.terms = mainTerms; }
   syncWorkCheck();
+}
+/* With no guests selected, W works on the chosen table: the focused one (map click / Table filter),
+   or in Design mode the selected table shape. */
+function workTableTarget() {
+  if (focusIds().length) return focusIds();
+  const it = ui.mode === 'design' && ui.selItem && itemById(ui.selItem);
+  return it && it.kind === 'table' ? [it.id] : null;
+}
+function tableToWork(tid, remove) {
+  const tids = [].concat(tid), label = tids.map(tableLabel).join(', ');
+  const ids = tids.flatMap(t => (stats.get(t)?.guests || []).map(g => g.id));
+  if (!ids.length) return toast(`${label} ${tids.length > 1 ? 'have' : 'has'} no guests`);
+  remove ? removeFromWork(ids) : addToWork(ids, label);
 }
 function syncWorkCheck() {
   const ck = $('#ckWork'), ids = ui.workVisibleIds;
@@ -809,7 +849,7 @@ function renderList() {
     if (follow && (g.oic || '') !== lastOic) {
       lastOic = g.oic || '';
       const grp = rows.filter(x => (x.oic || '') === lastOic);
-      const p = grp.filter(x => x.status === 'pending').length, a = grp.length - p;
+      const p = grp.filter(x => x.status === 'pending').length, a = grp.filter(x => x.status === 'absent').length;
       h += `<tr class="grouprow"><td colspan="8"><b>OIC: ${esc(lastOic || 'Not assigned')}</b><span>${p} pending · ${a} absent</span><button class="link" data-oic-select="${esc(lastOic)}">Select ${grp.length}</button></td></tr>`;
     }
     h += rowHTML(g, opts, cutSet, workSet, false);
@@ -823,7 +863,7 @@ function renderList() {
   });
   syncCheckAll();
   $('#listFoot').innerHTML = `<span>Showing ${rows.length} of ${state.guests.length}</span>
-    <span>Click / ${MOD}click / Shift+click to select · drag rows onto a map table or the working list · hover a list + A selects all in it · W adds selection · ${MOD}C ${MOD}X ${MOD}V · paste rows from Excel to import</span>`;
+    <span>Click / ${MOD}click / Shift+click to select · drag rows onto a map table or the working list · hover a list + A selects / deselects all in it · W adds selection · X clears the working list · ${MOD}C ${MOD}X ${MOD}V · paste rows from Excel to import</span>`;
 }
 
 function renderSummary() {
@@ -833,8 +873,8 @@ function renderSummary() {
   for (const { t, s } of rows) {
     for (const k in tot) tot[k] += s[k];
     const pct = s.seats ? Math.round(s.arrived / s.seats * 100) : 0;
-    const status = { green: 'All arrived', blue: `${s.missing} missing`, red: `${s.missing} missing`, none: 'No guests' }[s.color];
-    body += `<tr data-table="${t.id}" class="${ui.focusTable === t.id ? 'focus' : ''}">
+    const status = { green: 'All checked-in', blue: `${s.missing} missing`, red: `${s.missing} missing`, none: 'No guests' }[s.color];
+    body += `<tr data-table="${t.id}" class="${focusIds().includes(t.id) ? 'focus' : ''}">
       <td><span class="tname"><span class="dot c-${s.color}"></span>${esc(t.label)}</span></td>
       <td>${s.seats}</td><td>${s.assigned}</td>
       <td>${s.arrived}<span class="meter"><i style="width:${Math.min(100, pct)}%"></i></span></td>
@@ -995,6 +1035,16 @@ function removeFromWork(ids) {
    ===================================================================== */
 function setFocus(id) {
   ui.focusTable = id || null;
+  ui.focusMore = [];
+  filtersChanged();
+}
+/* Shift/⌘-click a table: add it to (or take it out of) the chosen tables */
+function toggleFocus(id) {
+  const ids = focusIds();
+  if (!ids.length) return setFocus(id);
+  const next = ids.includes(id) ? ids.filter(x => x !== id) : [...ids, id];
+  ui.focusTable = next[0] || null;
+  ui.focusMore = next.slice(1);
   filtersChanged();
 }
 /* After any list filter changes, keep only the selected guests the list still shows,
@@ -1020,25 +1070,7 @@ function setTool(t) {
   render();
 }
 
-function setStatus(ids, st) {
-  const m = gmap();
-  const list = ids.map(id => m.get(id)).filter(g => g && g.status !== st);
-  if (!list.length) return;
-  pushUndo();
-  for (const g of list) { g.status = st; g.checkedInAt = st === 'arrived' ? Date.now() : null; }
-  afterChange();
-  if (list.length > 1) toast(`${list.length} guests → ${STATUS[st]}`, { undo: true });
-}
 
-function checkIn(id) {
-  const g = guestById(id);
-  if (!g) return;
-  if (g.status === 'arrived') return toast(`${g.name} already checked in at ${fmtTime(g.checkedInAt)} · ${tableLabel(g.table) || 'no table'}`, { warn: true });
-  setStatus([id], 'arrived');
-  toast(`✓ ${g.name} checked in — ${tableLabel(g.table) ? `Table ${tableLabel(g.table)}` : 'no table assigned'}${g.oic ? ` · OIC ${g.oic}` : ''}`, { ok: true, undo: true });
-  const tr = tbody.querySelector(`tr[data-id="${CSS.escape(id)}"]`);
-  if (tr) { tr.classList.add('flash'); scrollRowIntoView(id); }
-}
 
 function moveGuests(ids, tid) {
   tid = tid && tid !== '__none' ? tid : null;
@@ -1048,8 +1080,6 @@ function moveGuests(ids, tid) {
   pushUndo();
   for (const g of list) {
     g.table = tid;
-    // Standby fill-ins are on site: seating them checks them in.
-    if (tid && g.type === 'standby' && g.status !== 'arrived') { g.status = 'arrived'; g.checkedInAt = Date.now(); }
   }
   afterChange();
   const s = tid && stats.get(tid);
@@ -1070,11 +1100,12 @@ function selectSameStatus(status, additive) {
   toast(`Selected ${plural(ids.length, `${STATUS[status].toLowerCase()} guest`)} across ${plural(nTables, 'table')}${additive ? ' (added)' : ''}`);
 }
 function selectTableGuests(tid, additive) {
-  const ids = (stats.get(tid)?.guests || []).map(g => g.id);
+  const tids = [].concat(tid);
+  const ids = tids.flatMap(t => (stats.get(t)?.guests || []).map(g => g.id));
   if (!additive) ui.sel = new Set(ids); else ids.forEach(id => ui.sel.add(id));
   ui.anchor = ids[0] || null;
   syncSelection(true);
-  toast(`Selected ${plural(ids.length, 'guest')} at ${tableLabel(tid)}`);
+  toast(`Selected ${plural(ids.length, 'guest')} at ${tids.map(tableLabel).join(', ')}`);
 }
 
 /* ---------- clipboard ---------- */
@@ -1119,6 +1150,7 @@ function pasteInternal(target = ui.lastList) {
     syncSelection(true);
     return;
   }
+  if (ui.focusMore.length) return toast('Several tables are chosen — choose just one table to paste into', { warn: true });
   if (!ui.focusTable) return toast('Choose a table in the Table filter above the guest list, then paste', { warn: true });
   const tid = ui.focusTable === '__none' ? null : ui.focusTable;
   if (clip.mode === 'cut') {
@@ -1129,20 +1161,10 @@ function pasteInternal(target = ui.lastList) {
     syncSelection(true);
     return;
   }
-  // copy → duplicates with fresh IDs (e.g. the same person needs a second seat / plus-one placeholder)
-  pushUndo();
-  const m = gmap(), newIds = [];
-  for (const id of clip.ids) {
-    const g = m.get(id);
-    if (!g) continue;
-    const ng = { ...g, id: nextGuestId(g.type === 'standby' ? 'S' : 'G'), table: tid, status: 'pending', checkedInAt: null };
-    if (tid && ng.type === 'standby') { ng.status = 'arrived'; ng.checkedInAt = Date.now(); }
-    state.guests.push(ng);
-    newIds.push(ng.id);
-  }
-  ui.sel = new Set(newIds);
-  afterChange();
-  toast(`Pasted ${newIds.length} ${newIds.length === 1 ? 'copy' : 'copies'} into ${tid ? tableLabel(tid) : 'Unassigned'} (new IDs ${newIds[0]}${newIds.length > 1 ? '…' : ''})`, { undo: true });
+  // copy → the same guests are assigned to the table (the planner never creates guests)
+  moveGuests(ids, tid);
+  ui.sel = new Set(ids);
+  syncSelection(true);
 }
 
 /* ---------- import / export ---------- */
@@ -1166,7 +1188,6 @@ function parseDelimited(text) {
   if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
   return rows.filter(r => r.some(c => c.trim() !== ''));
 }
-const parseStatus = v => /arriv|check|yes|present|✓|attend/i.test(v) ? 'arrived' : /absent|no.?show|declin|^no$/i.test(v) ? 'absent' : 'pending';
 
 function importGuests(rows, source, intoWork = false) {
   if (!rows.length) return toast('Nothing to import', { warn: true });
@@ -1195,6 +1216,8 @@ function importGuests(rows, source, intoWork = false) {
   }
   const get = (r, k) => idx[k] === undefined ? '' : String(r[idx[k]] ?? '').trim();
   const byId = new Map(state.guests.map(g => [g.id.toLowerCase(), g]));
+  const byName = new Map();
+  for (const g of state.guests) { const k = g.name.trim().toLowerCase(); byName.set(k, byName.has(k) ? null : g); }   // null = name not unique
   const tIndex = new Map();
   for (const t of tables()) {
     tIndex.set(String(t.label).toLowerCase(), t.id);
@@ -1202,45 +1225,43 @@ function importGuests(rows, source, intoWork = false) {
     const m = String(t.label).match(/^t\s*(\d+)$/i);
     if (m) tIndex.set(m[1], t.id);
   }
-  const defaultTable = !intoWork && ui.focusTable && ui.focusTable !== '__none' ? ui.focusTable : null;
+  const defaultTable = !intoWork && !ui.focusMore.length && ui.focusTable && ui.focusTable !== '__none' ? ui.focusTable : null;
   const hasTable = idx.table !== undefined;
 
   pushUndo();
-  let added = 0, updated = 0;
-  const touched = [];
+  let updated = 0, skipped = 0;
+  const touched = [], skippedSample = [];
   for (const r of rows) {
     const name = get(r, 'name');
     let id = get(r, 'id');
     if (!name && !id) continue;
     const tRaw = get(r, 'table');
     const table = hasTable ? (tRaw ? tIndex.get(tRaw.toLowerCase()) ?? null : null) : defaultTable;
-    const stRaw = get(r, 'status');
     const typeRaw = get(r, 'type');
     const type = /stand|^sb$/i.test(typeRaw) ? 'standby' : 'guest';
-    const ex = id && byId.get(id.toLowerCase());
+    // a single-column list may hold IDs or names
+    const ex = (id && byId.get(id.toLowerCase())) || (!id && name && (byId.get(name.toLowerCase()) || byName.get(name.toLowerCase())));
     if (ex) {
       if (name) ex.name = name;
       if (idx.org !== undefined && get(r, 'org')) ex.org = get(r, 'org');
       if (idx.remark !== undefined) ex.remark = get(r, 'remark');
       if (hasTable) ex.table = table;
       if (get(r, 'oic')) ex.oic = get(r, 'oic');
-      if (stRaw) { const st = parseStatus(stRaw); if (st !== ex.status) { ex.status = st; ex.checkedInAt = st === 'arrived' ? Date.now() : null; } }
+      // the Status column is ignored: status is managed in the check-in system
       if (typeRaw) ex.type = type;
       updated++; touched.push(ex.id);
     } else {
-      if (!id) id = nextGuestId(type === 'standby' ? 'S' : 'G');
-      const st = parseStatus(stRaw);
-      const g = { id, name: name || id, org: get(r, 'org'), remark: get(r, 'remark'), table, oic: get(r, 'oic'), status: st, type, checkedInAt: st === 'arrived' ? Date.now() : null };
-      state.guests.push(g);
-      byId.set(id.toLowerCase(), g);
-      added++; touched.push(id);
+      skipped++;                                        // not in the guest list: the planner doesn't add guests
+      if (skippedSample.length < 3) skippedSample.push(id || name);
     }
   }
-  if (!added && !updated) { hist.undo.pop(); return toast('No guest rows found', { warn: true }); }
+  const skipMsg = skipped ? `${skipped} not in the guest list, skipped (${skippedSample.join(', ')}${skipped > 3 ? '…' : ''})` : '';
+  if (!updated) { hist.undo.pop(); return toast(skipped ? `No matching guests — ${skipMsg}` : 'No guest rows found', { warn: true }); }
   ui.sel = new Set(touched);
   if (intoWork) { const have = new Set(ui.work); ui.work.push(...touched.filter(id => !have.has(id))); saveWork(); }
   afterChange();
-  toast(`Imported from ${source}${intoWork ? ' into the Working list' : ''}: ${added} added, ${updated} updated${!hasTable && defaultTable ? ` → ${tableLabel(defaultTable)}` : ''}`, { undo: true, ok: true });
+  const onlyKeys = Object.keys(idx).every(k => k === 'id' || k === 'name');   // a plain list of IDs / names changes nothing
+  toast(`From ${source}${intoWork ? ' into the Working list' : ''}: ${updated} ${onlyKeys ? 'matched' : 'updated'}${!hasTable && defaultTable ? ` → ${tableLabel(defaultTable)}` : ''}${skipMsg ? ` · ${skipMsg}` : ''}`, { undo: true, ok: !skipped, warn: !!skipped });
 }
 
 function download(name, text, type) {
@@ -1428,7 +1449,7 @@ svg.addEventListener('pointerdown', e => {
     if (itemEl) {
       const it = itemById(itemEl.dataset.item);
       ui.selItem = it.id;
-      if (it.kind === 'table') ui.focusTable = it.id;
+      if (it.kind === 'table') { ui.focusTable = it.id; ui.focusMore = []; }
       drag = { ...base, type: 'move', id: it.id, orig: { x: it.x, y: it.y } };
       render();
       return;
@@ -1571,11 +1592,13 @@ window.addEventListener('pointerup', () => {
     }
     case 'tableclick': {
       const now = Date.now();
-      if (lastTableClick.id === d.id && now - lastTableClick.t < 400) { lastTableClick = {}; selectTableGuests(d.id, d.mod); }
-      else {
+      if (lastTableClick.id === d.id && now - lastTableClick.t < 400) {
+        lastTableClick = {};
+        if (d.mod && !focusIds().includes(d.id)) toggleFocus(d.id);   // the first click took it out: keep it chosen
+        selectTableGuests(d.id, d.mod);
+      } else {
         lastTableClick = { id: d.id, t: now };
-        if (d.mod) selectTableGuests(d.id, true);
-        else setFocus(d.id);
+        d.mod ? toggleFocus(d.id) : setFocus(d.id);
       }
       break;
     }
@@ -1663,7 +1686,8 @@ $('#props').addEventListener('click', e => {
 $('#focusCard').addEventListener('click', e => {
   const a = e.target.closest('[data-fc]')?.dataset.fc;
   if (a === 'close') setFocus(null);
-  if (a === 'selall') selectTableGuests(ui.focusTable, false);
+  if (a === 'selall') selectTableGuests(focusIds(), false);
+  if (a === 'work') tableToWork(focusIds());
 });
 $('#focusCard').addEventListener('change', e => {
   if (e.target.dataset.fc === 'fill' && e.target.value) moveGuests([e.target.value], ui.focusTable);
@@ -1793,8 +1817,6 @@ function bindRows(tb, list) {
       ui.sel = new Set(ids); syncSelection(true);
       return toast(`Selected ${plural(ids.length, 'guest')} for ${o || 'no OIC'} — ${MOD}C to copy the list`);
     }
-    const ci = e.target.closest('[data-checkin]');
-    if (ci) return checkIn(ci.dataset.checkin);
     const rm = e.target.closest('[data-wrm]');
     if (rm) return removeFromWork([rm.dataset.wrm]);
     const tr = e.target.closest('tr[data-id]');
@@ -1811,7 +1833,6 @@ function bindRows(tb, list) {
     // Changing a dropdown on a selected row applies it to the whole selection (like a spreadsheet fill).
     const ids = ui.sel.has(id) && ui.sel.size > 1 ? [...ui.sel] : [id];
     if (e.target.classList.contains('tsel')) moveGuests(ids, e.target.value || null);
-    if (e.target.classList.contains('ssel')) setStatus(ids, e.target.value);
   });
   tb.addEventListener('dragstart', e => {
     const tr = e.target.closest?.('tr[data-id]');
@@ -1931,15 +1952,22 @@ search.addEventListener('keydown', e => {
   const q = ui.query.trim().toLowerCase();
   const exact = rows.find(g => g.id.toLowerCase() === q);
   const target = exact || (rows.length === 1 ? rows[0] : null);
-  if (target) { checkIn(target.id); search.select(); }
+  if (target) { ui.lastList = 'main'; ui.sel = new Set([target.id]); ui.anchor = target.id; setCursor(target.id); syncSelection(target.id); search.select(); }   // Enter = select the match
   else if (!rows.length) toast('No match', { warn: true });
-  else toast(`${rows.length} matches — refine the search, or click Check in on the right row`);
+  else toast(`${rows.length} matches — refine the search`);
 });
 
 $('#filterChips').addEventListener('click', e => {
   const b = e.target.closest('[data-filter]');
   if (!b) return;
-  ui.filter = b.dataset.filter;
+  const f = b.dataset.filter, STATUS_CHIPS = ['arrived', 'pending', 'absent'];
+  if ((e.shiftKey || e.metaKey || e.ctrlKey) && STATUS_CHIPS.includes(f)) {
+    // Shift/⌘-click a status chip: add it to / take it out of the chosen statuses
+    const cur = ui.filter === 'multi' ? ui.fStatuses : STATUS_CHIPS.includes(ui.filter) ? [ui.filter] : [];
+    const next = STATUS_CHIPS.filter(s => s === f ? !cur.includes(s) : cur.includes(s));
+    ui.filter = next.length > 1 ? 'multi' : next[0] || 'all';
+    ui.fStatuses = next.length > 1 ? next : [];
+  } else { ui.filter = f; ui.fStatuses = []; }
   if (ui.filter === 'standby' && ui.focusTable) ui.focusTable = null;
   filtersChanged();
 });
@@ -1953,6 +1981,9 @@ $('#groupChips').addEventListener('change', e => {
 $('#tableFilter').addEventListener('change', e => setFocus(e.target.value || null));
 $('#orgFilter').addEventListener('change', e => { ui.org = e.target.value; filtersChanged(); });
 $('#clearFocus').addEventListener('click', () => setFocus(null));
+function toggleHint(hide = !ui.hintHidden) { ui.hintHidden = hide; savePrefs(); renderToolbar(); }
+$('#mapHint').addEventListener('click', e => { if (e.target.closest('[data-hint="hide"]')) toggleHint(true); });
+$('#hintToggle').addEventListener('click', () => toggleHint());
 
 $$('.tabs [data-tab]').forEach(b => b.addEventListener('click', () => {
   ui.tab = b.dataset.tab;
@@ -1967,13 +1998,11 @@ $('#summaryTable').addEventListener('click', e => {
 });
 $('#summaryTable').addEventListener('dblclick', e => {
   const tr = e.target.closest('tbody tr[data-table]');
-  if (tr) { ui.focusTable = tr.dataset.table; $('.tabs [data-tab="guests"]').click(); }
+  if (tr) { ui.focusTable = tr.dataset.table; ui.focusMore = []; $('.tabs [data-tab="guests"]').click(); }
 });
 
 /* action bar */
-$('#addGuestBtn').addEventListener('click', () => openGuestDialog(null));
 $('#remarkSelect').addEventListener('change', e => { const v = e.target.value; e.target.value = ''; if (v) selectByRemark(v, false); });
-$$('#actionbar [data-bulk]').forEach(b => b.addEventListener('click', () => setStatus([...ui.sel], b.dataset.bulk)));
 $('#bulkMove').addEventListener('change', e => { if (e.target.value) moveGuests([...ui.sel], e.target.value); e.target.value = ''; });
 // which list the mouse is over, for the A (select all) shortcut
 $('#guestsView').addEventListener('mouseover', e => {
@@ -2022,14 +2051,21 @@ document.addEventListener('keydown', e => {
     else if (ui.lastList === 'work' && workSelShown().length) removeFromWork(workSelShown());
     return;
   }
-  if (k.toLowerCase() === 'a' && ui.hoverList && ui.tab === 'guests') {     // A over a list = select everyone shown in it
+  if (k.toLowerCase() === 'a' && ui.hoverList && ui.tab === 'guests') {     // A over a list = select everyone shown in it; again = deselect
     const list = ui.hoverList, ids = list === 'work' ? ui.workVisibleIds : ui.visibleIds;
     ui.lastList = list; setCtx(list);
-    ui.sel = new Set(ids); ui.anchor = ids[0] || null; setCursor(ui.anchor);
+    if (ids.length && ids.every(id => ui.sel.has(id))) { ids.forEach(id => ui.sel.delete(id)); ui.anchor = null; }
+    else { ui.sel = new Set(ids); ui.anchor = ids[0] || null; }
+    setCursor(ui.anchor);
     syncSelection();
     return;
   }
   if (k.toLowerCase() === 'w' && ui.sel.size) { e.shiftKey ? removeFromWork([...ui.sel]) : addToWork([...ui.sel], 'selected'); return; }
+  if (k.toLowerCase() === 'w' && workTableTarget()) { tableToWork(workTableTarget(), e.shiftKey); return; }   // nothing selected: the chosen table
+  if (k.toLowerCase() === 'x' && !mod && !e.altKey && ui.tab === 'guests') {   // X = clear the working list (Undo in the toast)
+    if (ui.work.length) $('#workClear').click(); else toast('Working list is already empty');
+    return;
+  }
   if (k === '/') { e.preventDefault(); search.focus(); search.select(); return; }
   if ((k === 'ArrowUp' || k === 'ArrowDown') && ui.tab === 'guests' && !(ui.mode === 'design' && ui.selItem)) {
     e.preventDefault();
@@ -2111,21 +2147,16 @@ $('#fileInput').addEventListener('change', async e => {
 /* guest dialog */
 let editingId = null;
 function openGuestDialog(id) {
-  editingId = id || null;
-  const g = id ? guestById(id) : {
-    id: nextGuestId(ui.filter === 'standby' ? 'S' : 'G'), name: '', oic: '', status: 'pending',
-    table: ui.focusTable && ui.focusTable !== '__none' ? ui.focusTable : null,
-    type: ui.filter === 'standby' ? 'standby' : 'guest',
-    remark: ui.filter === 'standby' && ui.group !== 'all' && ui.group !== '__none'
-      ? (state.guests.find(x => x.type === 'standby' && poolKey(x) === ui.group)?.remark || '').trim() : '',
-    org: ui.org !== 'all' ? ui.org : '',
-  };
+  // edit only: the planner never creates guests
+  const g = id && guestById(id);
   if (!g) return;
+  editingId = id;
   const f = form.elements;
-  $('#dlgTitle').textContent = id ? `Edit ${g.name}` : 'Add guest';
+  $('#dlgTitle').textContent = `Edit ${g.name}`;
   f.gtable.innerHTML = `<option value="">— Unassigned —</option>` + tableOptionList().map(o => `<option value="${o.id}">${esc(o.text)}</option>`).join('');
   f.gid.value = g.id; f.gname.value = g.name; f.gorg.value = g.org || ''; f.gremark.value = g.remark || ''; f.gtable.value = g.table || ''; f.goic.value = g.oic || '';
   f.gstatus.value = g.status; f.gtype.value = g.type;
+  f.gstatus.title = `Status is updated in the check-in system${g.status === 'arrived' && g.checkedInAt ? ` · checked in at ${fmtTime(g.checkedInAt)}` : ''}`;
   $('#remarkList').innerHTML = remarkIndex().map(([, v]) => `<option value="${esc(v.label)}">`).join('');
   $('#orgList').innerHTML = [...new Set(state.guests.map(x => x.org).filter(Boolean))].sort(natCmp).map(o => `<option value="${esc(o)}">`).join('');
   $('#oicList').innerHTML = [...new Set(state.guests.map(x => x.oic).filter(Boolean))].sort(natCmp).map(o => `<option value="${esc(o)}">`).join('');
@@ -2141,16 +2172,14 @@ form.addEventListener('submit', e => {
   const clash = state.guests.find(g => g.id.toLowerCase() === id.toLowerCase() && g.id !== editingId);
   if (clash) { e.preventDefault(); toast(`ID ${id} already belongs to ${clash.name}`, { warn: true }); f.gid.focus(); return; }
   pushUndo();
-  let g = editingId && guestById(editingId);
-  if (!g) { g = { checkedInAt: null }; state.guests.push(g); }
-  const status = f.gstatus.value;
-  Object.assign(g, {
+  const g = editingId && guestById(editingId);
+  if (!g) { hist.undo.pop(); return; }
+  Object.assign(g, {   // status is not editable here
     id, name, org: f.gorg.value.trim(), remark: f.gremark.value.trim(), table: f.gtable.value || null, oic: f.goic.value.trim(), type: f.gtype.value,
-    checkedInAt: status === 'arrived' ? (g.status === 'arrived' && g.checkedInAt ? g.checkedInAt : Date.now()) : null, status,
   });
   if (editingId && editingId !== id && ui.sel.delete(editingId)) ui.sel.add(id);
   afterChange();
-  toast(editingId ? `Saved ${name}` : `Added ${name} (${id})`, { ok: true });
+  toast(`Saved ${name}`, { ok: true });
 });
 
 /* toasts */

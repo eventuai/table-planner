@@ -116,8 +116,6 @@ select.btn { padding-right: 6px; }
 .seat.st-arrived { fill: var(--green); stroke: #fff; }
 .seat.st-pending { fill: #fff; stroke: #667085; }
 .seat.st-absent  { fill: #fecaca; stroke: var(--red); }
-.seat.sb { stroke: var(--purple); stroke-width: 2.4; }
-.seat.sb.st-arrived { fill: var(--purple); stroke: #fff; }
 .seat.over { stroke: var(--red); stroke-width: 2.6; stroke-dasharray: 3 2; }
 .seat.empty { fill: none; stroke: #c4cad4; stroke-dasharray: 2 2; pointer-events: none; }
 .seat.match { stroke: var(--amber); stroke-width: 4; }
@@ -159,7 +157,7 @@ select.btn { padding-right: 6px; }
 .seat-sw.arrived { background: var(--green); border-color: var(--green); }
 .seat-sw.pending { background: #fff; border-color: #667085; }
 .seat-sw.absent { background: #fecaca; border-color: var(--red); }
-.seat-sw.sb { background: var(--purple); border-color: var(--purple); }
+.seat-sw.sb { background: #faf5ff; border-color: var(--purple); border-width: 2px; }
 
 .zoom { position: absolute; right: 12px; bottom: 12px; display: flex; align-items: center; background: #fff; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
 .zoom button { border: 0; background: none; height: 30px; min-width: 30px; padding: 0 8px; font-size: 14px; }
@@ -427,3 +425,24 @@ td.c-name .org { font-size: 11px; font-weight: 400; color: #667085; line-height:
 /* while dragging a splitter: no text selection, one cursor everywhere */
 .splitter, .work-resizer { touch-action: none; user-select: none; }
 body.resizing, body.resizing * { user-select: none !important; cursor: var(--resize-cursor, col-resize) !important; }
+
+/* focus card: several chosen tables */
+.fc-tables { display: flex; flex-wrap: wrap; gap: 4px; }
+.fc-tables span { font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 999px; background: var(--accent-bg); color: var(--accent); }
+.fc-note { font-size: 11px; color: var(--muted); }
+
+/* check-in status is read-only in the planner */
+.ssel.ro { display: inline-block; cursor: default; }
+
+/* Standby status */
+.ssel.st-standby { background: #f3e8ff; color: #7e22ce; }
+.seat.st-standby { fill: #faf5ff; stroke: var(--purple); stroke-width: 2.4; }
+
+/* map tips: can be hidden */
+.map-hint { display: flex; align-items: flex-start; gap: 6px; }
+.map-hint[hidden] { display: none; }
+.map-hint .hint-x { pointer-events: auto; border: 0; background: none; color: var(--muted); font-size: 15px; line-height: 1; padding: 0 2px; cursor: pointer; flex: none; }
+.map-hint .hint-x:hover { color: var(--text, #101828); }
+.zoom #hintToggle { border-left: 1px solid var(--line); font-weight: 600; color: var(--muted); }
+.zoom #hintToggle.on { color: var(--accent); }
+@media (max-width: 860px) { .map-hint { display: none; } }
