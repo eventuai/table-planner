@@ -2513,9 +2513,8 @@ document.addEventListener('keydown', e => {
   }
   if (k.toLowerCase() === 'w' && ui.sel.size) { e.shiftKey ? removeFromWork([...ui.sel]) : addToWork([...ui.sel], 'selected'); return; }
   if (k.toLowerCase() === 'w' && workTableTarget()) { tableToWork(workTableTarget(), e.shiftKey); return; }   // nothing selected: the chosen table
-  if (k.toLowerCase() === 'd' && !mod && !e.altKey) {     // D = deselect everything (guests, and the shape in Design)
+  if (k.toLowerCase() === 'd' && ui.mode !== 'design') {     // D = deselect guests (in Design, D is the Door tool; Esc deselects there)
     if (ui.sel.size) { ui.sel.clear(); ui.anchor = null; setCursor(null); syncSelection(); }
-    if (ui.selItem) { ui.selItem = null; render(); }
     return;
   }
   if (k.toLowerCase() === 'x' && !mod && !e.altKey && ui.tab === 'guests') {   // X = clear the working list (Undo in the toast)
