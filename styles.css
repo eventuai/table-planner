@@ -576,6 +576,7 @@ body.resizing, body.resizing * { user-select: none !important; cursor: var(--res
 .tl-trash[hidden] { display: none; }
 .tl-trash.over { background: var(--red); color: #fff; border-color: var(--red); transform: scale(1.08); }
 .tl-trash * { pointer-events: none; }
+.map-trash { top: 12px; right: 14px; z-index: 8; }
 
 /* the Working list title toggles the list like the arrow */
 .work-head [data-worktoggle] { cursor: pointer; user-select: none; }

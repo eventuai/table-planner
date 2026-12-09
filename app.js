@@ -1779,15 +1779,19 @@ window.addEventListener('pointermove', e => {
     case 'guests': {
       if (!ui.sel.size) break;
       const ghost = $('#ghost');
+      if (mapTrash.hidden) showTlTrash(true);
       const el = document.elementFromPoint(e.clientX, e.clientY);
-      const tlEl = el?.closest?.('#tlGrid [data-tl-table]');
-      const tid = el?.closest?.('[data-table]')?.dataset.table || tlEl?.dataset.tlTable || null;
+      const trash = el?.closest?.('.tl-trash');
+      TRASHES.forEach(t => t.classList.toggle('over', t === trash));
+      drag.toTrash = !!trash;
+      const tlEl = trash ? null : el?.closest?.('#tlGrid [data-tl-table]');
+      const tid = trash ? null : el?.closest?.('[data-table]')?.dataset.table || tlEl?.dataset.tlTable || null;
       tlMarkDrop(tlEl);
       if (tid !== ui.dropTarget) { ui.dropTarget = tid; renderMapSoon(); }
-      drag.toWork = !!el?.closest?.('#workPanel');
+      drag.toWork = !trash && !!el?.closest?.('#workPanel');
       workPanel.classList.toggle('drop', drag.toWork);
       ghost.hidden = false;
-      ghost.textContent = drag.toWork ? `Add ${plural(ui.sel.size, 'guest')} to working list` : `Move ${plural(ui.sel.size, 'guest')}${tid ? ` → ${tableLabel(tid)}` : ''}`;
+      ghost.textContent = drag.toTrash ? `Unassign ${plural(ui.sel.size, 'guest')}` : drag.toWork ? `Add ${plural(ui.sel.size, 'guest')} to working list` : `Move ${plural(ui.sel.size, 'guest')}${tid ? ` → ${tableLabel(tid)}` : ''}`;
       ghost.style.transform = `translate(${e.clientX + 14}px, ${e.clientY + 12}px)`;
       break;
     }
@@ -1828,10 +1832,12 @@ window.addEventListener('pointerup', () => {
     case 'guests': {
       $('#ghost').hidden = true;
       tlMarkDrop(null);
+      showTlTrash(false);
       const tid = ui.dropTarget;
       ui.dropTarget = null;
       workPanel.classList.remove('drop');
-      if (d.moved && d.toWork) { addToWork([...ui.sel], 'from map'); renderMapSoon(); }
+      if (d.moved && d.toTrash) unassignGuests([...ui.sel]);
+      else if (d.moved && d.toWork) { addToWork([...ui.sel], 'from map'); renderMapSoon(); }
       else if (d.moved && tid) moveGuests([...ui.sel], tid);
       else if (!d.moved && d.collapse) { ui.sel = new Set([d.collapse]); syncSelection(); }
       else renderMapSoon();
@@ -2090,7 +2096,8 @@ function bindRows(tb, list) {
     e.dataTransfer.setData('text/plain', toTSV([...ui.sel]));
     e.dataTransfer.effectAllowed = 'copyMove';
     const img = $('#dragImg');
-    img.textContent = `${plural(ui.sel.size, 'guest')} — drop on a map table${list === 'main' ? ' or the working list' : ''}`;
+    img.textContent = `${plural(ui.sel.size, 'guest')} — drop on a map table${list === 'main' ? ', the working list' : ''} or the trash (unassign)`;
+    showTlTrash(true);
     e.dataTransfer.setDragImage(img, 12, 12);
   });
 }
@@ -2416,31 +2423,40 @@ tlPanel.addEventListener('dragstart', e => {
   e.dataTransfer.setDragImage(img, 12, 12);
 });
 tlPanel.addEventListener('dragend', () => { tlMarkDrop(null); showTlTrash(false); $$('.tl-card.dragging').forEach(c => c.classList.remove('dragging')); });
-/* Trash at the top right of the lists: dropping guests on it takes them off their table. */
-const tlTrash = $('#tlTrash');
+/* Trash bins (top right of the table lists, top right of the floor map) while guests are dragged:
+   dropping guests on one takes them off their table. */
+const tlTrash = $('#tlTrash'), mapTrash = $('#mapTrash'), TRASHES = [tlTrash, mapTrash];
 function showTlTrash(on) {
   if (on) tlTrash.style.top = ($('#tlGrid').offsetTop + 10) + 'px';
-  tlTrash.hidden = !on;
-  tlTrash.classList.remove('over');
+  tlTrash.hidden = !on || !ui.tlOpen;
+  mapTrash.hidden = !on;
+  TRASHES.forEach(t => t.classList.remove('over'));
 }
-document.addEventListener('drop', () => showTlTrash(false), true);   // the dragged row may be redrawn before its dragend
-tlTrash.addEventListener('dragover', e => {
-  if (!e.dataTransfer.types.includes(DND)) return;
-  e.preventDefault(); e.stopPropagation();
-  e.dataTransfer.dropEffect = 'move';
-  tlMarkDrop(null);
-  tlTrash.classList.add('over');
-});
-tlTrash.addEventListener('dragleave', e => { if (!tlTrash.contains(e.relatedTarget)) tlTrash.classList.remove('over'); });
-tlTrash.addEventListener('drop', e => {
-  e.preventDefault(); e.stopPropagation();
-  let ids = [];
-  try { ids = JSON.parse(e.dataTransfer.getData(DND) || '[]'); } catch { /* ignore */ }
-  showTlTrash(false);
+function unassignGuests(ids) {
   ids = ids.filter(id => guestById(id)?.table);
   if (!ids.length) return toast('Those guests have no table');
   moveGuests(ids, null);
-});
+}
+document.addEventListener('drop', () => showTlTrash(false), true);   // the dragged row may be redrawn before its dragend
+document.addEventListener('dragend', () => showTlTrash(false), true); // drag cancelled (Esc / dropped nowhere)
+for (const trash of TRASHES) {
+  trash.addEventListener('dragover', e => {
+    if (!e.dataTransfer.types.includes(DND)) return;
+    e.preventDefault(); e.stopPropagation();
+    e.dataTransfer.dropEffect = 'move';
+    tlMarkDrop(null);
+    if (ui.dropTarget) { ui.dropTarget = null; renderMapSoon(); }
+    trash.classList.add('over');
+  });
+  trash.addEventListener('dragleave', e => { if (!trash.contains(e.relatedTarget)) trash.classList.remove('over'); });
+  trash.addEventListener('drop', e => {
+    e.preventDefault(); e.stopPropagation();
+    let ids = [];
+    try { ids = JSON.parse(e.dataTransfer.getData(DND) || '[]'); } catch { /* ignore */ }
+    showTlTrash(false);
+    unassignGuests(ids);
+  });
+}
 tlPanel.addEventListener('dragover', e => {
   const types = e.dataTransfer.types;
   if (types.includes(TL_CARD)) {
