@@ -110,7 +110,7 @@ function loadState() {
   } catch { /* ignore */ }
   return null;
 }
-let state = loadState() || demoData();
+let state = loadState() || blankData();   // first visit: empty event (Data ▸ Load demo data for the sample)
 // One-off backfill: demo data saved before guests had an organization.
 // One-off: add the demo entrances to a demo room saved before doors existed.
 if (!state.doorsSeeded) {
@@ -128,8 +128,11 @@ if (!state.guests.some(g => 'org' in g)) {
 }
 let stats = new Map();
 const prefs = (() => { try { return JSON.parse(localStorage.getItem(PREF_KEY)) || {}; } catch { return {}; } })();
+/* Default view: map | list side by side (50/50), table lists take ~64% of the map pane, working list collapsed. */
+const VIEW_DEFAULTS = { split: 50, tlOpen: true, tlFrac: 0.64, workOpen: false, workH: 260, workW: 520 };
+const defaultTlH = () => Math.round(Math.max(110, (window.innerHeight - 60) * VIEW_DEFAULTS.tlFrac));
 const ui = {
-  mode: prefs.mode || 'live', tool: 'select', split: prefs.split || 50,
+  mode: prefs.mode || 'live', tool: 'select', split: prefs.split || VIEW_DEFAULTS.split,
   selItem: null,          // selected floor shape (design mode)
   focusTable: null,       // table id | '__none' | null — filters list + paste target
   focusMore: [],
@@ -144,8 +147,8 @@ const ui = {
   // working list: a scratch list of guests for easy selection
   workSort: { key: null, dir: 1 },
   workF: { open: false, q: '', terms: [], status: 'all', table: '', org: 'all' }, workVisibleIds: [],
-  work: [], workOpen: prefs.workOpen ?? true, workH: prefs.workH || 260, workW: prefs.workW || 520, workMap: prefs.workMap ?? true,
-  tlOpen: prefs.tlOpen ?? true, tlH: prefs.tlH || 300,   // table lists under the map
+  work: [], workOpen: prefs.workOpen ?? VIEW_DEFAULTS.workOpen, workH: prefs.workH || VIEW_DEFAULTS.workH, workW: prefs.workW || VIEW_DEFAULTS.workW, workMap: prefs.workMap ?? true,
+  tlOpen: prefs.tlOpen ?? VIEW_DEFAULTS.tlOpen, tlH: prefs.tlH || defaultTlH(),   // table lists under the map
   tlView: { set: false, x: 12, y: 12, k: 1 },              // pan / zoom of the table lists canvas
   tlOrder: [],            // guest ids in the order the table lists show them (Shift+click ranges)
   lastList: 'main',       // last area used: 'main' | 'work' | 'map' — decides where ⌘A / Delete / paste act
@@ -1201,7 +1204,7 @@ function renderTableLists() {
     ? `<div class="tl-board${design && byRows ? ' aligning' : ''}" id="tlBoard">${tlRowsOf(cards, L).map(rowHTML).join('')}</div>`
     : `<div class="tl-empty-all">${tables().length ? 'All lists are hidden — switch to Design and show them again.' : 'No tables yet — add tables to the floor plan in Design.'}</div>`;
   ui.tlOrder = ctx.order;
-  if (!ui.tlView.set) tlFit(true); else applyTlView();
+  if (!ui.tlView.set) tlFit(); else applyTlView();
 }
 
 /* The table lists are a canvas like the map: drag empty space to pan, wheel to scroll,
@@ -1212,12 +1215,11 @@ function applyTlView() {
   const z = $('#tlZoom');
   if (z) z.textContent = Math.round(v.k * 100) + '%';
 }
-function tlFit(first) {
+function tlFit() {
   const b = $('#tlBoard'), g = $('#tlGrid');
   if (!b || !g.clientWidth) return;
   const bw = b.offsetWidth, bh = b.offsetHeight, gw = g.clientWidth - 24, gh = g.clientHeight - 24;
-  // first view: fit the width (not too small to read); Fit button: everything
-  const k = first ? clamp(gw / bw, 0.7, 1) : clamp(Math.min(gw / bw, gh / bh), 0.12, 1);
+  const k = clamp(Math.min(gw / bw, gh / bh), 0.12, 1);     // every list in view
   ui.tlView = { set: true, k, x: Math.max(12, (g.clientWidth - bw * k) / 2), y: 12 };
   applyTlView();
 }
@@ -2229,6 +2231,16 @@ $('#clearFocus').addEventListener('click', () => setFocus(null));
 function toggleHint(hide = !ui.hintHidden) { ui.hintHidden = hide; savePrefs(); renderToolbar(); }
 $('#mapHint').addEventListener('click', e => { if (e.target.closest('[data-hint="hide"]')) toggleHint(true); });
 $('#hintToggle').addEventListener('click', () => toggleHint());
+/* Reset view: back to the default split / panel sizes, then fit the map and the table lists. */
+function resetView() {
+  const d = VIEW_DEFAULTS;
+  Object.assign(ui, { split: d.split, tlOpen: d.tlOpen, tlH: defaultTlH(), workOpen: d.workOpen, workH: d.workH, workW: d.workW });
+  savePrefs();
+  render();
+  requestAnimationFrame(() => { fit(); tlFit(); });
+  toast('View reset');
+}
+$('#resetViewBtn').addEventListener('click', resetView);
 
 $$('.tabs [data-tab]').forEach(b => b.addEventListener('click', () => {
   ui.tab = b.dataset.tab;
@@ -2588,7 +2600,7 @@ $('#menu').addEventListener('click', e => {
     fi.accept = fileMode === 'csv' ? '.csv,.tsv,.txt' : '.json';
     fi.click();
   }
-  if (a === 'reset-demo') replaceState(demoData(), 'Demo data restored');
+  if (a === 'load-demo') replaceState(demoData(), 'Demo data loaded');
   if (a === 'clear-all') replaceState(blankData(), 'Blank event — switch to Design to draw the room');
 });
 $('#fileInput').addEventListener('change', async e => {
