@@ -106,7 +106,7 @@ function demoDoors(boundaries) {
   snapDoorToWall(d1, boundaries); snapDoorToWall(d2, boundaries);
   return [d1, d2];
 }
-const blankData = () => ({ eventName: 'New Event', boundaries: [], items: [], guests: [] });
+const blankData = () => ({ eventName: 'New Event', boundaries: [], items: [], guests: [], startedBlank: true });   // chosen on purpose: stays blank after a reload
 
 /* ---------- state ---------- */
 function loadState() {
@@ -116,7 +116,11 @@ function loadState() {
   } catch { /* ignore */ }
   return null;
 }
-let state = loadState() || blankData();   // first visit: empty event (Data ▸ Load demo data for the sample)
+/* First visit — or a saved event that is still completely empty — starts with the demo guests,
+   none seated yet (Data ▸ Start blank for an empty event). */
+const isUntouchedBlank = s => !s.startedBlank && !s.guests.length && !s.items.length && !s.boundaries.length;
+let state = loadState();
+if (!state || isUntouchedBlank(state)) state = demoEmptyTables();
 // One-off backfill: demo data saved before guests had an organization.
 // One-off: add the demo entrances to a demo room saved before doors existed.
 if (!state.doorsSeeded) {
@@ -143,7 +147,7 @@ const ui = {
   focusTable: null,       // table id | '__none' | null — filters list + paste target
   focusMore: [],
   fStatuses: [],          // chips chosen together (filter === 'multi') or struck out of All (filter === 'minus')
-  hintHidden: !!prefs.hintHidden,   // map tips hidden (× on the tips, ? in the zoom bar brings them back)          // extra chosen tables (Shift/⌘-click on the map); focusTable is the first
+  hintHidden: !prefs.tipsShown,     // map tips are hidden until shown with ? in the zoom bar (× hides them again)          // extra chosen tables (Shift/⌘-click on the map); focusTable is the first
   sel: new Set(), anchor: null,
   clip: null,             // { mode: 'copy' | 'cut', ids, tsv }
   view: { x: 0, y: 0, k: 1 },
@@ -167,7 +171,7 @@ function save() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => { try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch { /* quota */ } }, 150);
 }
-const savePrefs = () => localStorage.setItem(PREF_KEY, JSON.stringify({ mode: ui.mode, split: ui.split, workOpen: ui.workOpen, workH: ui.workH, workW: ui.workW, workMap: ui.workMap, hintHidden: ui.hintHidden, tlOpen: ui.tlOpen, tlH: ui.tlH }));
+const savePrefs = () => localStorage.setItem(PREF_KEY, JSON.stringify({ mode: ui.mode, split: ui.split, workOpen: ui.workOpen, workH: ui.workH, workW: ui.workW, workMap: ui.workMap, tipsShown: !ui.hintHidden, tlOpen: ui.tlOpen, tlH: ui.tlH }));
 const saveWork = () => localStorage.setItem(WORK_KEY, JSON.stringify(ui.work));
 
 function pushUndo() {
