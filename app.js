@@ -83,6 +83,12 @@ function demoData() {
   items.push(...demoDoors(boundaries));
   return { eventName: 'Annual Gala Dinner 2026', boundaries, items, guests, doorsSeeded: true };
 }
+/* Demo with the same room and guest list, but no one seated yet and no check-ins: for practising seat assignment. */
+function demoEmptyTables() {
+  const d = demoData();
+  for (const g of d.guests) if (g.type === 'guest') { g.table = null; g.status = 'pending'; g.checkedInAt = null; }
+  return d;
+}
 /* There are no standby groups any more: an old group value becomes the remark
    (kept in front of any existing remark), and the field is dropped. */
 function migrateGroups(guests) {
@@ -2600,7 +2606,8 @@ $('#menu').addEventListener('click', e => {
     fi.accept = fileMode === 'csv' ? '.csv,.tsv,.txt' : '.json';
     fi.click();
   }
-  if (a === 'load-demo') replaceState(demoData(), 'Demo data loaded');
+  if (a === 'load-demo') replaceState(demoData(), 'Demo loaded: guests assigned to tables');
+  if (a === 'load-demo-empty') replaceState(demoEmptyTables(), 'Demo loaded: empty tables, guests not yet seated');
   if (a === 'clear-all') replaceState(blankData(), 'Blank event — switch to Design to draw the room');
 });
 $('#fileInput').addEventListener('change', async e => {
