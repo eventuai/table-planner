@@ -21,6 +21,7 @@ const MOD = IS_MAC ? '⌘' : 'Ctrl+';
 const STATUS = { pending: 'Pending', arrived: 'Arrived', absent: 'Absent' };
 const STORE_KEY = 'rsvp-table-planner:v1';
 const PREF_KEY = 'rsvp-table-planner:prefs';
+const WORK_KEY = 'rsvp-table-planner:work';
 const fmtTime = ts => ts ? new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
 
 /* ---------- demo data ---------- */
@@ -38,6 +39,12 @@ function demoData() {
   const FIRST = ['Aaron', 'Bella', 'Calvin', 'Daisy', 'Edwin', 'Fiona', 'Gary', 'Hannah', 'Ivan', 'Jasmine', 'Kelvin', 'Lydia', 'Marcus', 'Natalie', 'Oscar', 'Priscilla', 'Quentin', 'Rachel', 'Samuel', 'Tiffany', 'Vincent', 'Winnie', 'Xavier', 'Yvonne', 'Zachary', 'Angela', 'Brian', 'Cherry', 'Derek', 'Elaine', 'Felix', 'Grace', 'Henry', 'Iris', 'Jason', 'Karen', 'Leon', 'Mandy', 'Nelson', 'Olivia'];
   const LAST = ['Chan', 'Wong', 'Lee', 'Cheung', 'Lau', 'Ng', 'Ho', 'Leung', 'Tang', 'Yip', 'Kwok', 'Lam', 'Tse', 'Fung', 'Choi', 'Mak', 'Ma', 'Lo', 'Yeung', 'Tsang', 'Tam', 'Chow', 'Siu', 'Poon'];
   const OICS = ['Alice Tan', 'Ben Wong', 'Carmen Lee', 'David Chan', 'Eva Ng', 'Frank Ho'];
+  const ORGS = ['Harbour Bank', 'Pearl Technologies', 'Lion Rock Media', 'Victoria Insurance', 'Peak Properties', 'Jade & Partners LLP', 'Sunrise Medical', 'Kowloon Logistics', 'Golden Bay Hotels', 'City University'];
+  const r2 = rng(99);   // separate stream so names / statuses match earlier demo data
+  const REMARKS = ['Vegetarian', 'Wheelchair access', 'Halal', 'Speaker', 'No seafood', 'Press', 'Vegetarian, Wheelchair access', 'Needs parking', 'VIP host', 'Plus-one TBC'];
+  const r3 = rng(123);
+  const remarkFor = () => r3() < 0.16 ? REMARKS[Math.floor(r3() * REMARKS.length)] : '';
+  const orgFor = ti => r2() < 0.75 ? ORGS[ti % ORGS.length] : ORGS[Math.floor(r2() * ORGS.length)];
   const used = new Set();
   const name = () => { let n; do n = `${pick(FIRST)} ${pick(LAST)}`; while (used.has(n)); used.add(n); return n; };
   const t0 = new Date(); t0.setHours(18, 30, 0, 0);
@@ -65,15 +72,32 @@ function demoData() {
     for (let k = 0; k < count; k++) {
       const arrived = p === 1 || r() < p;
       const status = arrived ? 'arrived' : (r() < 0.3 ? 'absent' : 'pending');
-      guests.push({ id: gid(), name: name(), table: t.id, oic: r() < 0.8 ? oic : pick(OICS), status, type: 'guest', group: '', checkedInAt: arrived ? +t0 + Math.floor(r() * 80) * 60000 : null });
+      guests.push({ id: gid(), name: name(), org: orgFor(ti), remark: remarkFor(), table: t.id, oic: r() < 0.8 ? oic : pick(OICS), status, type: 'guest', checkedInAt: arrived ? +t0 + Math.floor(r() * 80) * 60000 : null });
     }
   });
-  for (let k = 0; k < 4; k++) guests.push({ id: gid(), name: name(), table: null, oic: pick(OICS), status: 'pending', type: 'guest', group: '', checkedInAt: null });
+  for (let k = 0; k < 4; k++) guests.push({ id: gid(), name: name(), org: orgFor(k * 3), table: null, oic: pick(OICS), status: 'pending', type: 'guest', checkedInAt: null });
   let si = 1;
-  for (const [group, c] of [['PA', 8], ['FOHK', 6], ['Staff', 4]]) {
-    for (let k = 0; k < c; k++) guests.push({ id: `S${String(si++).padStart(3, '0')}`, name: name(), table: null, oic: pick(OICS), status: 'pending', type: 'standby', group, checkedInAt: null });
+  for (const [pool, c] of [['PA', 8], ['FOHK', 6], ['Staff', 4]]) {
+    for (let k = 0; k < c; k++) guests.push({ id: `S${String(si++).padStart(3, '0')}`, name: name(), org: pool === 'Staff' ? 'Event Team' : '', remark: pool, table: null, oic: pick(OICS), status: 'pending', type: 'standby', checkedInAt: null });
   }
-  return { eventName: 'Annual Gala Dinner 2026', boundaries, items, guests };
+  items.push(...demoDoors(boundaries));
+  return { eventName: 'Annual Gala Dinner 2026', boundaries, items, guests, doorsSeeded: true };
+}
+/* There are no standby groups any more: an old group value becomes the remark
+   (kept in front of any existing remark), and the field is dropped. */
+function migrateGroups(guests) {
+  for (const g of guests) {
+    if (!('group' in g)) continue;
+    const gr = String(g.group || '').trim(), rm = String(g.remark || '').trim();
+    if (gr && rm.toLowerCase() !== gr.toLowerCase() && !rm.toLowerCase().startsWith(gr.toLowerCase())) g.remark = rm ? `${gr}, ${rm}` : gr;
+    delete g.group;
+  }
+}
+function demoDoors(boundaries) {
+  const d1 = { id: 'd_main', kind: 'door', shape: 'door', x: 800, y: 880, w: 120, h: 14, angle: 0, swing: 1, label: 'Main Entrance' };
+  const d2 = { id: 'd_side', kind: 'door', shape: 'door', x: 1340, y: 520, w: 80, h: 14, angle: 0, swing: 1, label: 'Side Door' };
+  snapDoorToWall(d1, boundaries); snapDoorToWall(d2, boundaries);
+  return [d1, d2];
 }
 const blankData = () => ({ eventName: 'New Event', boundaries: [], items: [], guests: [] });
 
@@ -86,19 +110,40 @@ function loadState() {
   return null;
 }
 let state = loadState() || demoData();
+// One-off backfill: demo data saved before guests had an organization.
+// One-off: add the demo entrances to a demo room saved before doors existed.
+if (!state.doorsSeeded) {
+  state.doorsSeeded = true;
+  if (!state.items.some(i => i.kind === 'door') && state.boundaries.some(b => b.id === 'b_room')) state.items.push(...demoDoors(state.boundaries));
+}
+if (!state.guests.some(g => 'remark' in g)) {
+  const demo = new Map(demoData().guests.map(g => [g.id, g]));
+  for (const g of state.guests) { const d = demo.get(g.id); g.remark = d && d.name === g.name ? (d.remark || '') : ''; }
+}
+migrateGroups(state.guests);
+if (!state.guests.some(g => 'org' in g)) {
+  const demo = new Map(demoData().guests.map(g => [g.id, g]));
+  for (const g of state.guests) { const d = demo.get(g.id); g.org = d && d.name === g.name ? d.org : ''; }
+}
 let stats = new Map();
 const prefs = (() => { try { return JSON.parse(localStorage.getItem(PREF_KEY)) || {}; } catch { return {}; } })();
 const ui = {
-  mode: prefs.mode || 'live', tool: 'select', split: prefs.split || 56,
+  mode: prefs.mode || 'live', tool: 'select', split: prefs.split || 50,
   selItem: null,          // selected floor shape (design mode)
   focusTable: null,       // table id | '__none' | null — filters list + paste target
   sel: new Set(), anchor: null,
   clip: null,             // { mode: 'copy' | 'cut', ids, tsv }
   view: { x: 0, y: 0, k: 1 },
-  tab: 'guests', filter: 'all', group: 'all', query: '', terms: [],
+  tab: 'guests', filter: 'all', group: 'all', org: 'all', query: '', terms: [],
   sort: { key: 'id', dir: 1 }, includeSeated: false,
   draft: null, dropTarget: null, visibleIds: [], dotPos: new Map(),
+  // working list: a scratch list of guests for easy selection
+  workSort: { key: null, dir: 1 },
+  workF: { open: false, q: '', terms: [], status: 'all', table: '', org: 'all' }, workVisibleIds: [],
+  work: [], workOpen: prefs.workOpen ?? true, workH: prefs.workH || 260, workW: prefs.workW || 520, workMap: prefs.workMap ?? true,
+  lastList: 'main',       // last area used: 'main' | 'work' | 'map' — decides where ⌘A / Delete / paste act
 };
+try { ui.work = JSON.parse(localStorage.getItem(WORK_KEY)) || []; } catch { ui.work = []; }
 const hist = { undo: [], redo: [] };
 
 let saveTimer;
@@ -106,7 +151,8 @@ function save() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => { try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch { /* quota */ } }, 150);
 }
-const savePrefs = () => localStorage.setItem(PREF_KEY, JSON.stringify({ mode: ui.mode, split: ui.split }));
+const savePrefs = () => localStorage.setItem(PREF_KEY, JSON.stringify({ mode: ui.mode, split: ui.split, workOpen: ui.workOpen, workH: ui.workH, workW: ui.workW, workMap: ui.workMap }));
+const saveWork = () => localStorage.setItem(WORK_KEY, JSON.stringify(ui.work));
 
 function pushUndo() {
   hist.undo.push(JSON.stringify(state));
@@ -154,8 +200,55 @@ function computeStats() {
   }
 }
 
+/* A remark is one free-text value per guest; guests are grouped by the whole remark (case-insensitive). */
+const remarkValues = g => { const r = String(g.remark || '').trim(); return r ? [r] : []; };
+function remarkIndex() {
+  const m = new Map();   // lower-case tag → { label, n }
+  for (const g of state.guests) for (const t of new Set(remarkValues(g).map(x => x.toLowerCase()))) {
+    const e = m.get(t) || { label: remarkValues(g).find(x => x.toLowerCase() === t), n: 0 };
+    e.n++; m.set(t, e);
+  }
+  return [...m.entries()].sort((a, b) => natCmp(a[1].label, b[1].label));
+}
+function selectByRemark(key, additive) {
+  const ids = state.guests.filter(g => key === '__any' ? remarkValues(g).length : remarkValues(g).some(t => t.toLowerCase() === key)).map(g => g.id);
+  if (!additive) ui.sel = new Set(ids); else ids.forEach(id => ui.sel.add(id));
+  ui.anchor = ids[0] || null;
+  syncSelection(true);
+  const label = key === '__any' ? 'any remark' : `remark “${remarkIndex().find(([k]) => k === key)?.[1].label || key}”`;
+  const vis = new Set(ui.visibleIds), hidden = ids.filter(id => !vis.has(id)).length;
+  toast(`Selected ${plural(ids.length, 'guest')} with ${label}${hidden ? ` · ${hidden} hidden by the list filters` : ''}`);
+}
+/* Search text → terms.
+   Plain text: words split on spaces; every word must appear somewhere (case-insensitive).
+   Text starting with // : the rest is a case-insensitive regular expression, tested against
+   each field on its own (so ^ and $ mean the start / end of a field). terms = [RegExp].
+   An invalid pattern keeps the previous terms, so the list doesn't blank out mid-typing. */
+function parseQuery(text, prevTerms = []) {
+  if (!text.startsWith('//')) return { terms: text.toLowerCase().split(/\s+/).filter(Boolean), regex: false };
+  const pat = text.slice(2);
+  if (!pat.trim()) return { terms: [], regex: true };
+  try { return { terms: [new RegExp(pat, 'i')], regex: true }; }
+  catch (err) { return { terms: prevTerms, regex: true, error: err.message.replace(/^Invalid regular expression: (\/.*\/[a-z]*: )?/, '') }; }
+}
+function markSearchBox(input, q) {
+  const box = input.closest('.searchbox');
+  box.classList.toggle('regex', q.regex);
+  box.classList.toggle('invalid', !!q.error);
+  box.querySelector('.rx-tag').hidden = !q.regex;
+  box.title = q.error ? `Regular expression error: ${q.error} (showing the last valid results)` : '';
+}
+const searchFields = g => [g.id, g.name, g.org || '', g.oic || '', g.remark || '', tableLabel(g.table) || ''];
+/* The standby pool is grouped by remark (case-insensitive; blank = "No remark"). */
+const poolKey = g => String(g.remark || '').trim().toLowerCase() || '__none';
+function poolGroups(list) {
+  const m = new Map();      // key → { label, n }
+  for (const g of list) { const k = poolKey(g); const e = m.get(k) || { label: k === '__none' ? 'No remark' : String(g.remark).trim(), n: 0 }; e.n++; m.set(k, e); }
+  return [...m.entries()].sort((a, b) => (a[0] === '__none') - (b[0] === '__none') || natCmp(a[1].label, b[1].label));
+}
 function matchGuest(g, terms) {
-  const hay = `${g.id} ${g.name} ${g.oic} ${g.group} ${tableLabel(g.table)}`.toLowerCase();
+  if (terms[0] instanceof RegExp) return searchFields(g).some(f => terms[0].test(f));
+  const hay = searchFields(g).join(' ').toLowerCase();
   return terms.every(t => hay.includes(t));
 }
 
@@ -167,13 +260,11 @@ function visibleGuests() {
   switch (ui.filter) {
     case 'arrived': case 'pending': case 'absent': gs = gs.filter(g => g.status === ui.filter); break;
     case 'followup': gs = gs.filter(g => g.type !== 'standby' && g.status !== 'arrived'); break;
-    case 'standby': gs = gs.filter(g => g.type === 'standby' && (ui.includeSeated || !g.table) && (ui.group === 'all' || (g.group || 'Other') === ui.group)); break;
+    case 'standby': gs = gs.filter(g => g.type === 'standby' && (ui.includeSeated || !g.table) && (ui.group === 'all' || poolKey(g) === ui.group)); break;
   }
+  if (ui.org !== 'all') gs = gs.filter(g => (g.org || '') === ui.org);
   if (ui.terms.length) gs = gs.filter(g => matchGuest(g, ui.terms));
-  const { key, dir } = ui.sort;
-  const ORDER = { arrived: 0, pending: 1, absent: 2 };
-  const val = g => key === 'table' ? (tableLabel(g.table) || '￿') : g[key];
-  gs = gs.slice().sort((a, b) => (key === 'status' ? ORDER[a.status] - ORDER[b.status] : natCmp(val(a), val(b))) * dir || natCmp(a.id, b.id));
+  gs = sortGuests(gs, ui.sort);
   if (ui.filter === 'followup') gs.sort((a, b) => natCmp(a.oic || '￿', b.oic || '￿'));
   return gs;
 }
@@ -204,7 +295,7 @@ function render() {
   renderProps();
   renderFocusCard();
   renderFilters();
-  if (ui.tab === 'guests') renderList(); else renderSummary();
+  if (ui.tab === 'guests') { renderList(); renderWork(); } else renderSummary();
   renderActions();
 }
 function afterChange() { render(); save(); }
@@ -214,32 +305,21 @@ function prune() {
   for (const id of ui.sel) if (!ids.has(id)) ui.sel.delete(id);
   if (ui.clip) { ui.clip.ids = ui.clip.ids.filter(id => ids.has(id)); if (!ui.clip.ids.length) ui.clip = null; }
   if (ui.selItem && !shapeById(ui.selItem)) ui.selItem = null;
+  if (ui.work.some(id => !ids.has(id))) { ui.work = ui.work.filter(id => ids.has(id)); saveWork(); }
   if (ui.focusTable && ui.focusTable !== '__none' && !itemById(ui.focusTable)) ui.focusTable = null;
 }
 
 function renderHeader() {
-  const gs = state.guests.filter(g => g.type !== 'standby');
-  const c = { arrived: 0, pending: 0, absent: 0 };
-  gs.forEach(g => c[g.status]++);
-  let seats = 0, empty = 0;
-  for (const s of stats.values()) { seats += s.seats; empty += s.empty; }
-  const pool = state.guests.filter(g => g.type === 'standby' && !g.table).length;
-  const pct = gs.length ? Math.round(c.arrived / gs.length * 100) : 0;
-  $('#stats').innerHTML = `
-    <div class="stat main" title="Checked-in invited guests"><div class="bar"><i style="width:${pct}%"></i></div><b>${c.arrived}</b><span>/ ${gs.length} arrived · ${pct}%</span></div>
-    <div class="stat"><b>${c.pending}</b><span>pending</span></div>
-    <div class="stat warn"><b>${c.absent}</b><span>absent</span></div>
-    <div class="stat" title="Seats minus checked-in"><b>${empty}</b><span>empty of ${seats} seats</span></div>
-    <div class="stat sb"><b>${pool}</b><span>standby avail.</span></div>`;
   if (document.activeElement !== $('#eventName')) $('#eventName').value = state.eventName || '';
   document.title = `${state.eventName || 'Event'} · Table Planner`;
 }
 
 function hintText() {
-  if (ui.mode === 'live') return 'Click table = focus & paste target · double-click = select its guests · drag empty space = lasso seats · drag seats onto a table to move';
+  if (ui.mode === 'live') return 'Click table = focus (filters the list) · double-click table = select its guests · double-click seat = select all with that status · drag empty space = lasso seats · drag seats onto a table to move';
   switch (ui.tool) {
     case 'boundary': return ui.draft ? 'Click to add corners · click the first point, double-click or Enter to finish · Esc to cancel' : 'Drag to draw a rectangular area, or click to start a custom shape';
     case 'round': case 'rect': case 'stage': return 'Click on the floor to place · Esc to cancel';
+    case 'door': return 'Click on or near a wall to place a door — it snaps onto the wall and opens into the room · Esc to cancel';
     default: return `Drag to move · corner handle resizes · drag empty space or hold Space to pan · ${MOD}D duplicate · Del delete`;
   }
 }
@@ -285,6 +365,56 @@ function seatPositions(t, n) {
   return out;
 }
 
+function pointInPoly([x, y], P) {
+  let inside = false;
+  for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+    const [xi, yi] = P[i], [xj, yj] = P[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+/* Put a door on the nearest boundary wall (within maxDist), aligned to it, opening into the room.
+   Local frame: the door runs along +x; swing 1 = opens toward local +y. */
+function snapDoorToWall(d, boundaries = state.boundaries, maxDist = 40) {
+  let best = null;
+  for (const b of boundaries) {
+    const P = b.points;
+    for (let i = 0; i < P.length; i++) {
+      const [ax, ay] = P[i], [bx, by] = P[(i + 1) % P.length];
+      const dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
+      if (!L2) continue;
+      const t = clamp(((d.x - ax) * dx + (d.y - ay) * dy) / L2, 0, 1);
+      const px = ax + t * dx, py = ay + t * dy, dist = Math.hypot(d.x - px, d.y - py);
+      if (dist <= maxDist && (!best || dist < best.dist)) best = { dist, px, py, ang: Math.atan2(dy, dx), poly: P };
+    }
+  }
+  if (!best) return false;
+  d.x = Math.round(best.px); d.y = Math.round(best.py);
+  d.angle = ((Math.round(best.ang * 180 / Math.PI) % 360) + 360) % 360;
+  const nx = -Math.sin(best.ang), ny = Math.cos(best.ang);      // local +y in world space
+  d.swing = pointInPoly([d.x + nx * 12, d.y + ny * 12], best.poly) ? 1 : -1;
+  return true;
+}
+function doorMarkup(d, sel) {
+  const { x, y, w } = d, h = d.h || 14, hw = w / 2, sw = d.swing || 1, a = d.angle || 0;
+  const r = hw, yi = y + sw * r;                                   // leaf tips (inside the room)
+  const sL = sw > 0 ? 0 : 1, sR = sw > 0 ? 1 : 0;
+  const ay = y - sw * (h / 2 + 4), ty = y - sw * (h / 2 + 11);     // arrow on the outside, pointing in
+  // label sits outside the room, kept upright
+  const rad = a * Math.PI / 180, off = -sw * (h / 2 + 26);
+  const lx = x - Math.sin(rad) * off, ly = y + Math.cos(rad) * off;
+  return `<g class="door${sel ? ' sel' : ''}" data-item="${d.id}">
+    <g transform="rotate(${a} ${x} ${y})">
+      <rect class="opening" x="${x - hw}" y="${y - h / 2}" width="${w}" height="${h}"/>
+      <path class="swing" d="M${x - hw} ${yi} A${r} ${r} 0 0 ${sL} ${x} ${y} M${x + hw} ${yi} A${r} ${r} 0 0 ${sR} ${x} ${y}"/>
+      <path class="leaf" d="M${x - hw} ${y}V${yi}M${x + hw} ${y}V${yi}"/>
+      <path class="jamb" d="M${x - hw} ${y - h / 2}v${h}M${x + hw} ${y - h / 2}v${h}"/>
+      <polygon class="arrow" points="${x - 7},${ty} ${x + 7},${ty} ${x},${ay}"/>
+      ${sel ? selDecor(d) : ''}
+    </g>
+    <text class="dlabel" x="${lx}" y="${ly}" dy=".35em">${esc(d.label || 'Door')}</text>
+  </g>`;
+}
 function shapeMarkup(it, cls, pad = 0) {
   return it.shape === 'round'
     ? `<circle class="${cls}" cx="${it.x}" cy="${it.y}" r="${it.w / 2 + pad}"/>`
@@ -304,6 +434,7 @@ function renderMap() {
   const terms = ui.terms;
   const matches = terms.length ? new Set(state.guests.filter(g => matchGuest(g, terms)).map(g => g.id)) : null;
   const cutSet = ui.clip?.mode === 'cut' ? new Set(ui.clip.ids) : null;
+  const workSet = ui.workMap && ui.work.length ? new Set(ui.work) : null;
   ui.dotPos = new Map();
   let h = '<rect class="bg" x="-50000" y="-50000" width="100000" height="100000"/>';
 
@@ -321,6 +452,8 @@ function renderMap() {
     });
     h += '</g>';
   }
+
+  for (const d of state.items.filter(i => i.kind === 'door')) h += doorMarkup(d, design && ui.selItem === d.id);
 
   for (const it of state.items.filter(i => i.kind === 'stage')) {
     const sel = design && ui.selItem === it.id;
@@ -340,13 +473,15 @@ function renderMap() {
       const g = s.guests[i];
       if (!g) { h += `<circle class="seat empty" cx="${x}" cy="${y}" r="5.5"/>`; return; }
       ui.dotPos.set(g.id, [x, y]);
+      if (workSet?.has(g.id)) h += `<circle class="workring" cx="${x}" cy="${y}" r="11"/>`;
       const c = ['seat', `st-${g.status}`];
       if (g.type === 'standby') c.push('sb');
       if (i >= t.seats) c.push('over');
       if (matches?.has(g.id)) c.push('match');
       if (cutSet?.has(g.id)) c.push('cut');
       if (ui.sel.has(g.id)) c.push('sel');
-      h += `<circle class="${c.join(' ')}" data-guest="${esc(g.id)}" cx="${x}" cy="${y}" r="7"><title>${esc(`${g.name} · ${g.id}\n${STATUS[g.status]}${g.oic ? ` · OIC ${g.oic}` : ''}${g.type === 'standby' ? ` · Standby ${g.group}` : ''}`)}</title></circle>`;
+      h += `<circle class="${c.join(' ')}" data-guest="${esc(g.id)}" cx="${x}" cy="${y}" r="7"><title>${esc(`${g.name} · ${g.id}${g.org ? `\n${g.org}` : ''}\n${STATUS[g.status]}${g.oic ? ` · OIC ${g.oic}` : ''}${g.type === 'standby' ? ' · Standby' : ''}${g.remark ? `\nRemark: ${g.remark}` : ''}`)}</title></circle>`;
+      if (g.remark) h += `<circle class="rmdot" cx="${x + 5.5}" cy="${y - 5.5}" r="2.8"/>`;
     });
     const ty = t.shape === 'round' ? t.y : t.y;
     h += `<text class="tlabel" x="${t.x}" y="${ty - 3}">${esc(t.label)}</text>`;
@@ -400,6 +535,12 @@ function renderProps() {
       ${s.shape === 'round'
         ? field('Diameter', 'd', s.w, 'number', 'min="40" step="10"')
         : `<div class="row2">${field('Width', 'w', s.w, 'number', 'min="30" step="10"')}${field('Depth', 'h', s.h, 'number', 'min="20" step="10"')}</div>`}`;
+  } else if (s.kind === 'door') {
+    h = `<div class="props-head"><b>Door / entrance</b></div>
+      ${field('Label', 'label', s.label)}
+      <div class="row2">${field('Width', 'w', s.w, 'number', 'min="40" step="10"')}${field('Angle°', 'angle', s.angle || 0, 'number', 'step="15"')}</div>
+      <p class="props-note">Drag along a wall — it snaps on (hold Alt to place freely).</p>
+      <div class="props-actions"><button data-pact="rotate" class="btn sm">Rotate 90°</button><button data-pact="flip" class="btn sm">Flip side</button><button data-pact="snapwall" class="btn sm">Snap to wall</button></div>`;
   } else {
     h = `<div class="props-head"><b>Stage</b></div>
       ${field('Label', 'label', s.label)}
@@ -413,13 +554,20 @@ function renderProps() {
 }
 
 /* ---------- focused-table card (live) ---------- */
+function orgSummary(gs) {
+  const m = new Map();
+  for (const g of gs) if (g.org) m.set(g.org, (m.get(g.org) || 0) + 1);
+  if (!m.size) return '';
+  const list = [...m].sort((a, b) => b[1] - a[1] || natCmp(a[0], b[0]));
+  return `<div class="fc-orgs">${list.slice(0, 4).map(([o, n]) => `<span title="${esc(o)}">${esc(o)} <b>${n}</b></span>`).join('')}${list.length > 4 ? `<span>+${list.length - 4} more</span>` : ''}</div>`;
+}
 function renderFocusCard() {
   const el = $('#focusCard');
   const t = ui.focusTable && ui.focusTable !== '__none' ? itemById(ui.focusTable) : null;
   if (!t || ui.mode === 'design') { el.hidden = true; return; }
   const s = stats.get(t.id);
   const pool = state.guests.filter(g => g.type === 'standby' && !g.table);
-  const groups = [...new Set(pool.map(g => g.group || 'Other'))].sort(natCmp);
+  const groups = poolGroups(pool);
   const label = { green: 'All arrived', blue: `${s.missing} missing`, red: `${s.missing} missing`, none: 'No guests' }[s.color];
   el.hidden = false;
   el.innerHTML = `
@@ -431,13 +579,13 @@ function renderFocusCard() {
       <div><b>${s.assigned}</b><span>assigned</span></div>
     </div>
     ${s.over ? `<div class="fc-warn">Over capacity by ${s.over}</div>` : ''}
+    ${orgSummary(s.guests)}
     <div class="fc-actions">
       <button class="btn sm" data-fc="selall" ${s.assigned ? '' : 'disabled'}>Select guests</button>
-      ${ui.clip ? `<button class="btn sm primary" data-fc="paste">Paste ${ui.clip.ids.length} here</button>` : ''}
     </div>
     <select class="fc-fill" data-fc="fill">
       <option value="">+ Seat a standby (${pool.length} available)…</option>
-      ${groups.map(gr => `<optgroup label="${esc(gr)}">${pool.filter(g => (g.group || 'Other') === gr).sort((a, b) => natCmp(a.id, b.id)).map(g => `<option value="${esc(g.id)}">${esc(g.name)} · ${esc(g.id)}</option>`).join('')}</optgroup>`).join('')}
+      ${groups.map(([k, v]) => `<optgroup label="${esc(v.label)}">${pool.filter(g => poolKey(g) === k).sort((a, b) => natCmp(a.id, b.id)).map(g => `<option value="${esc(g.id)}">${esc(g.name)} · ${esc(g.id)}</option>`).join('')}</optgroup>`).join('')}
     </select>`;
 }
 
@@ -462,10 +610,11 @@ function renderFilters() {
   gc.hidden = ui.filter !== 'standby';
   if (!gc.hidden) {
     const sb = all.filter(g => g.type === 'standby');
-    const groups = [...new Set(sb.map(g => g.group || 'Other'))].sort(natCmp);
-    const avail = gr => sb.filter(g => !g.table && (gr === 'all' || (g.group || 'Other') === gr)).length;
-    gc.innerHTML = ['all', ...groups].map(gr =>
-      `<button data-group="${esc(gr)}" class="${ui.group === gr ? 'on' : ''}">${gr === 'all' ? 'All groups' : esc(gr)} <i>${avail(gr)}</i></button>`).join('') +
+    const groups = poolGroups(sb);
+    if (ui.group !== 'all' && !groups.some(([k]) => k === ui.group)) ui.group = 'all';
+    const avail = k => sb.filter(g => !g.table && (k === 'all' || poolKey(g) === k)).length;
+    gc.innerHTML = [['all', { label: 'All' }], ...groups].map(([k, v]) =>
+      `<button data-group="${esc(k)}" class="${ui.group === k ? 'on' : ''}" title="${k === 'all' ? 'All standbys' : 'Standbys with this remark'}">${esc(v.label)} <i>${avail(k)}</i></button>`).join('') +
       `<label><input type="checkbox" id="incSeated" ${ui.includeSeated ? 'checked' : ''}> include seated</label>`;
   }
 
@@ -474,6 +623,16 @@ function renderFilters() {
     sortedTables().map(t => `<option value="${t.id}">${esc(t.label)}</option>`).join('');
   tf.value = ui.focusTable || '';
   tf.classList.toggle('active', !!ui.focusTable);
+
+  const orgCounts = new Map();
+  for (const g of all) orgCounts.set(g.org || '', (orgCounts.get(g.org || '') || 0) + 1);
+  if (ui.org !== 'all' && !orgCounts.has(ui.org)) ui.org = 'all';
+  const of = $('#orgFilter');
+  of.innerHTML = `<option value="all">All organizations</option>` +
+    [...orgCounts.keys()].filter(Boolean).sort(natCmp).map(o => `<option value="${esc(o)}">${esc(o)} (${orgCounts.get(o)})</option>`).join('') +
+    (orgCounts.has('') ? `<option value="">— No organization — (${orgCounts.get('')})</option>` : '');
+  of.value = ui.org;
+  of.classList.toggle('active', ui.org !== 'all');
   $('#clearFocus').hidden = !ui.focusTable;
 }
 
@@ -481,6 +640,15 @@ function renderFilters() {
 function hl(s) {
   s = String(s ?? '');
   if (!ui.terms.length) return esc(s);
+  if (ui.terms[0] instanceof RegExp) {
+    let out = '', last = 0;
+    for (const m of s.matchAll(new RegExp(ui.terms[0].source, 'gi'))) {
+      if (!m[0]) continue;                      // skip empty matches such as ^ or a*
+      out += esc(s.slice(last, m.index)) + `<mark>${esc(m[0])}</mark>`;
+      last = m.index + m[0].length;
+    }
+    return out + esc(s.slice(last));
+  }
   const re = new RegExp(`(${ui.terms.map(t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`, 'ig');
   return s.split(re).map((p, i) => i % 2 ? `<mark>${esc(p)}</mark>` : esc(p)).join('');
 }
@@ -491,11 +659,150 @@ function tableOptionList() {
   });
 }
 
+function rowHTML(g, opts, cutSet, workSet, inWorkTable) {
+  const isSb = g.type === 'standby';
+  const none = !g.table;
+  const tsel = `<select class="tsel${none ? (isSb ? ' sbpick' : ' none') : ''}" data-id="${esc(g.id)}" title="Move / assign table">
+    <option value="">${isSb ? 'Assign to table…' : '— Unassigned —'}</option>
+    ${opts.map(o => `<option value="${o.id}"${o.id === g.table ? ' selected' : ''}>${esc(o.text)}</option>`).join('')}</select>`;
+  const ssel = `<select class="ssel st-${g.status}" data-id="${esc(g.id)}">${Object.entries(STATUS).map(([v, l]) => `<option value="${v}"${v === g.status ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+  let act = g.status !== 'arrived'
+    ? `<button class="mini" data-checkin="${esc(g.id)}">Check in</button>`
+    : `<span class="time" title="Checked in">✓ ${fmtTime(g.checkedInAt)}</span>`;
+  if (inWorkTable) act += `<button class="wrm" data-wrm="${esc(g.id)}" title="Remove from working list">×</button>`;
+  const sel = ui.sel.has(g.id);
+  const cls = [sel ? 'selected' : '', cutSet?.has(g.id) ? 'cut' : '', !inWorkTable && workSet?.has(g.id) ? 'inwork' : ''].join(' ');
+  return `<tr data-id="${esc(g.id)}" draggable="true" class="${cls}">
+    <td class="c-ck"><input type="checkbox" class="ck"${sel ? ' checked' : ''}></td>
+    <td class="c-id"${!inWorkTable && workSet?.has(g.id) ? ' title="In working list"' : ''}>${hl(g.id)}</td>
+    <td class="c-name" title="${esc(g.name + (g.org ? `\n${g.org}` : ''))}"><div class="nm">${hl(g.name)}${isSb ? `<span class="tag sb">Standby</span>` : ''}</div>${g.org ? `<div class="org">${hl(g.org)}</div>` : ''}</td>
+    <td class="c-remark" title="${esc(g.remark || '')}">${hl(g.remark || '')}</td>
+    <td class="c-table">${tsel}</td>
+    <td class="c-oic">${hl(g.oic)}</td>
+    <td class="c-status">${ssel}</td>
+    <td class="c-act">${act}</td></tr>`;
+}
+
+function sortGuests(gs, { key, dir }) {
+  const ORDER = { arrived: 0, pending: 1, absent: 2 };
+  const val = g => key === 'table' ? (tableLabel(g.table) || '￿') : key === 'org' ? (g.org || '￿') : key === 'remark' ? (g.remark || '￿') : g[key];
+  return gs.slice().sort((a, b) => (key === 'status' ? ORDER[a.status] - ORDER[b.status] : natCmp(val(a), val(b))) * dir || natCmp(a.id, b.id));
+}
+function workMatches(g) {
+  const f = ui.workF;
+  if (f.status !== 'all' && g.status !== f.status) return false;
+  if (f.table && (f.table === '__none' ? !!g.table : g.table !== f.table)) return false;
+  if (f.org !== 'all' && (g.org || '') !== f.org) return false;
+  return !f.terms.length || matchGuest(g, f.terms);
+}
+const workFilterOn = () => { const f = ui.workF; return f.status !== 'all' || !!f.table || f.org !== 'all' || f.terms.length > 0; };
+function renderWorkFilters(gs, shown) {
+  const f = ui.workF, on = workFilterOn();
+  const btn = $('#workFilterBtn');
+  btn.classList.toggle('open', f.open);
+  btn.classList.toggle('active', on);
+  btn.querySelector('span').textContent = on ? `Filtered ${shown.length}/${gs.length}` : 'Filter';
+  $('#workFilters').hidden = !f.open || !ui.workOpen;
+  if (!f.open) return;
+  const n = st => gs.filter(g => st === 'all' || g.status === st).length;
+  $$('#workChips [data-wstatus]').forEach(b => { b.classList.toggle('on', b.dataset.wstatus === f.status); b.querySelector('i').textContent = n(b.dataset.wstatus); });
+  // table + organization choices come from who is in the working list
+  const tc = new Map(), oc = new Map();
+  for (const g of gs) { tc.set(g.table || '__none', (tc.get(g.table || '__none') || 0) + 1); oc.set(g.org || '', (oc.get(g.org || '') || 0) + 1); }
+  if (f.table && !tc.has(f.table)) f.table = '';
+  if (f.org !== 'all' && !oc.has(f.org)) f.org = 'all';
+  const tf = $('#workTableF');
+  tf.innerHTML = `<option value="">All tables</option>` + (tc.has('__none') ? `<option value="__none">Unassigned (${tc.get('__none')})</option>` : '') +
+    sortedTables().filter(t => tc.has(t.id)).map(t => `<option value="${t.id}">${esc(t.label)} (${tc.get(t.id)})</option>`).join('');
+  tf.value = f.table; tf.classList.toggle('active', !!f.table);
+  const of = $('#workOrgF');
+  of.innerHTML = `<option value="all">All organizations</option>` +
+    [...oc.keys()].filter(Boolean).sort(natCmp).map(o => `<option value="${esc(o)}">${esc(o)} (${oc.get(o)})</option>`).join('') +
+    (oc.has('') ? `<option value="">— No organization — (${oc.get('')})</option>` : '');
+  of.value = f.org; of.classList.toggle('active', f.org !== 'all');
+  if (document.activeElement !== $('#workSearch')) $('#workSearch').value = f.q;
+  $('#workShown').textContent = on ? `${shown.length} of ${gs.length} shown` : '';
+  $('#workFClear').hidden = !on;
+}
+/* Filter chips / dropdowns (not typing in search) drop selected working-list guests they hide. */
+function workFiltersChanged(trim) {
+  renderWork();
+  if (trim) {
+    const vis = new Set(ui.workVisibleIds), before = ui.sel.size;
+    for (const id of ui.work) if (!vis.has(id)) ui.sel.delete(id);
+    if (ui.sel.size !== before) { if (ui.anchor && !ui.sel.has(ui.anchor)) ui.anchor = null; syncSelection(); return; }
+  }
+  syncWorkCheck();
+  renderActions();
+}
+/* When the list pane takes more than 70% of the width, the guest list and the working list
+   sit side by side; otherwise the working list is under the guest list. */
+const stackedLayout = matchMedia('(max-width: 860px)');
+function applyListLayout() {
+  const gv = $('#guestsView');
+  const side = ui.split < 30 && !stackedLayout.matches;     // list pane wider than 70%
+  gv.classList.toggle('side', side);
+  gv.classList.toggle('work-collapsed', !ui.workOpen);
+  if (side) {   // keep the guest list at least ~380px wide
+    const max = Math.max(260, gv.getBoundingClientRect().width - 380);
+    gv.style.setProperty('--workW', Math.round(clamp(ui.workW, 260, max)) + 'px');
+  }
+  $('#workResizer').title = side ? 'Drag to resize the working list (width)' : 'Drag to resize the working list';
+}
+function renderWork() {
+  applyListLayout();
+  const panel = $('#workPanel');
+  panel.classList.toggle('collapsed', !ui.workOpen);
+  $('#guestsView').style.setProperty('--workH', ui.workH + 'px');
+  $('#workResizer').hidden = !ui.workOpen;
+  $('#workToggle').title = ui.workOpen ? 'Collapse' : 'Expand';
+  $('#workMapToggle').checked = ui.workMap;
+  const m = gmap();
+  const gs = ui.work.map(id => m.get(id)).filter(Boolean);
+  let shown = gs.filter(workMatches);
+  if (ui.workSort.key) shown = sortGuests(shown, ui.workSort);       // otherwise: the order guests were added
+  $$('#workTable th[data-wsort]').forEach(th => {
+    th.querySelector('.arrow')?.remove();
+    if (th.dataset.wsort === ui.workSort.key) th.insertAdjacentHTML('beforeend', `<span class="arrow">${ui.workSort.dir > 0 ? '▲' : '▼'}</span>`);
+  });
+  ui.workVisibleIds = shown.map(g => g.id);
+  renderWorkFilters(gs, shown);
+  const c = { arrived: 0, pending: 0, absent: 0 };
+  gs.forEach(g => c[g.status]++);
+  $('#workCount').textContent = gs.length;
+  $('#workSum').textContent = gs.length ? `${c.arrived} in · ${c.pending} pending · ${c.absent} absent` : 'drop guests here';
+  const selInWork = shown.filter(g => ui.sel.has(g.id)).length;
+  $('#workRemove').disabled = !selInWork;
+  $('#workClear').disabled = !gs.length;
+  if (!ui.workOpen) return;
+  const opts = tableOptionList();
+  const cutSet = ui.clip?.mode === 'cut' ? new Set(ui.clip.ids) : null;
+  const mainTerms = ui.terms;
+  if (ui.workF.terms.length) ui.terms = ui.workF.terms;     // highlight the working-list search in its rows
+  try {
+    $('#workTbody').innerHTML = shown.length
+      ? shown.map(g => rowHTML(g, opts, cutSet, null, true)).join('')
+      : gs.length ? `<tr class="emptyrow"><td colspan="8">No guests in the working list match the filter. <button class="link" data-wclear>Clear filters</button></td></tr>`
+      : `<tr class="work-empty"><td colspan="8">Drag guests here from the list or the map, press <b>W</b> to add the selected guests, or paste (${MOD}V) copied guests.</td></tr>`;
+  } finally { ui.terms = mainTerms; }
+  syncWorkCheck();
+}
+function syncWorkCheck() {
+  const ck = $('#ckWork'), ids = ui.workVisibleIds;
+  const k = ids.filter(id => ui.sel.has(id)).length;
+  ck.checked = ids.length > 0 && k === ids.length;
+  ck.indeterminate = k > 0 && k < ids.length;
+  if (ui.tab === 'guests') {
+    $('#workRemove').disabled = !k;
+  }
+}
+
 function renderList() {
   const rows = visibleGuests();
   ui.visibleIds = rows.map(g => g.id);
   const opts = tableOptionList();
   const cutSet = ui.clip?.mode === 'cut' ? new Set(ui.clip.ids) : null;
+  const workSet = new Set(ui.work);
   const follow = ui.filter === 'followup';
   let h = '', lastOic = null;
   for (const g of rows) {
@@ -503,28 +810,11 @@ function renderList() {
       lastOic = g.oic || '';
       const grp = rows.filter(x => (x.oic || '') === lastOic);
       const p = grp.filter(x => x.status === 'pending').length, a = grp.length - p;
-      h += `<tr class="grouprow"><td colspan="7"><b>OIC: ${esc(lastOic || 'Not assigned')}</b><span>${p} pending · ${a} absent</span><button class="link" data-oic-select="${esc(lastOic)}">Select ${grp.length}</button></td></tr>`;
+      h += `<tr class="grouprow"><td colspan="8"><b>OIC: ${esc(lastOic || 'Not assigned')}</b><span>${p} pending · ${a} absent</span><button class="link" data-oic-select="${esc(lastOic)}">Select ${grp.length}</button></td></tr>`;
     }
-    const isSb = g.type === 'standby';
-    const none = !g.table;
-    const tsel = `<select class="tsel${none ? (isSb ? ' sbpick' : ' none') : ''}" data-id="${esc(g.id)}" title="Move / assign table">
-      <option value="">${isSb ? 'Assign to table…' : '— Unassigned —'}</option>
-      ${opts.map(o => `<option value="${o.id}"${o.id === g.table ? ' selected' : ''}>${esc(o.text)}</option>`).join('')}</select>`;
-    const ssel = `<select class="ssel st-${g.status}" data-id="${esc(g.id)}">${Object.entries(STATUS).map(([v, l]) => `<option value="${v}"${v === g.status ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
-    const act = g.status !== 'arrived'
-      ? `<button class="mini" data-checkin="${esc(g.id)}">Check in</button>`
-      : `<span class="time" title="Checked in">✓ ${fmtTime(g.checkedInAt)}</span>`;
-    const cls = [ui.sel.has(g.id) ? 'selected' : '', cutSet?.has(g.id) ? 'cut' : ''].join(' ');
-    h += `<tr data-id="${esc(g.id)}" draggable="true" class="${cls}">
-      <td class="c-ck"><input type="checkbox" class="ck"${ui.sel.has(g.id) ? ' checked' : ''}></td>
-      <td class="c-id">${hl(g.id)}</td>
-      <td class="c-name" title="${esc(g.name)}">${hl(g.name)}${isSb ? `<span class="tag sb">${hl(g.group || 'Standby')}</span>` : ''}</td>
-      <td class="c-table">${tsel}</td>
-      <td class="c-oic">${hl(g.oic)}</td>
-      <td class="c-status">${ssel}</td>
-      <td class="c-act">${act}</td></tr>`;
+    h += rowHTML(g, opts, cutSet, workSet, false);
   }
-  if (!rows.length) h = `<tr class="emptyrow"><td colspan="7">No guests match${ui.focusTable ? ` in ${esc(focusLabel())}` : ''}.</td></tr>`;
+  if (!rows.length) h = `<tr class="emptyrow"><td colspan="8">No guests match${ui.focusTable ? ` in ${esc(focusLabel())}` : ''}.</td></tr>`;
   tbody.innerHTML = h;
 
   $$('#guestTable th[data-sort]').forEach(th => {
@@ -533,7 +823,7 @@ function renderList() {
   });
   syncCheckAll();
   $('#listFoot').innerHTML = `<span>Showing ${rows.length} of ${state.guests.length}</span>
-    <span>Click / ${MOD}click / Shift+click to select · drag rows onto a map table · ${MOD}C ${MOD}X ${MOD}V · paste rows from Excel to import</span>`;
+    <span>Click / ${MOD}click / Shift+click to select · drag rows onto a map table or the working list · hover a list + A selects all in it · W adds selection · ${MOD}C ${MOD}X ${MOD}V · paste rows from Excel to import</span>`;
 }
 
 function renderSummary() {
@@ -564,14 +854,19 @@ function renderSummary() {
 function renderActions() {
   const n = ui.sel.size;
   const sc = $('#selCount');
-  sc.textContent = n ? `${n} selected` : 'None selected';
+  const vis = new Set(ui.visibleIds);
+  const hidden = [...ui.sel].filter(id => !vis.has(id)).length;
+  sc.textContent = n ? `${n} selected${hidden ? ` · ${hidden} not in list` : ''}` : 'None selected';
+  sc.title = hidden ? `${hidden} selected guest${hidden === 1 ? ' is' : 's are'} hidden by the current filter / search / table` : '';
   sc.classList.toggle('has', !!n);
   $$('#actionbar [data-need-sel]').forEach(b => { b.disabled = !n; });
-  const pb = $('#pasteBtn');
-  pb.disabled = !ui.clip;
-  pb.textContent = ui.clip ? `Paste ${ui.clip.ids.length} → ${focusLabel() || 'pick a table'}` : 'Paste';
-  pb.classList.toggle('primary', !!ui.clip && !!ui.focusTable);
-  $('#copyBtn').title = `Copy (${MOD}C)`; $('#cutBtn').title = `Cut (${MOD}X)`;
+  $('#listWrap').classList.toggle('show-ctx', !!ui.clip);
+  $('#workPanel').classList.toggle('show-ctx', !!ui.clip);
+  const rs = $('#remarkSelect'), rIdx = remarkIndex();
+  const anyN = state.guests.filter(g => remarkValues(g).length).length;
+  rs.innerHTML = `<option value="">Select by remark…</option>` + (rIdx.length
+    ? `<option value="__any">Any remark (${anyN})</option>` + rIdx.map(([k, v]) => `<option value="${esc(k)}">${esc(v.label)} (${v.n})</option>`).join('')
+    : `<option value="" disabled>No remarks yet</option>`);
   $('#bulkMove').innerHTML = `<option value="">Move to…</option><option value="__none">Unassigned</option>` +
     tableOptionList().map(o => `<option value="${o.id}">${esc(o.text)}</option>`).join('');
 }
@@ -582,19 +877,117 @@ function syncCheckAll() {
   ck.checked = ui.visibleIds.length > 0 && k === ui.visibleIds.length;
   ck.indeterminate = k > 0 && k < ui.visibleIds.length;
 }
-function syncSelection() {
-  for (const tr of tbody.querySelectorAll('tr[data-id]')) {
+/* reveal: after a selection, bring selected guests into view wherever they are off-screen.
+   `primary` = the guest just clicked (always revealed if hidden); otherwise the selection is
+   revealed only when none of it is visible in that view. */
+function syncSelection(reveal) {
+  for (const tr of $$('#guestTbody tr[data-id], #workTbody tr[data-id]')) {
     const on = ui.sel.has(tr.dataset.id);
     tr.classList.toggle('selected', on);
     const ck = tr.querySelector('.ck');
     if (ck) ck.checked = on;
   }
   syncCheckAll();
+  syncWorkCheck();
   renderActions();
   renderMapSoon();
+  if (reveal !== undefined && ui.sel.size) revealSelection(typeof reveal === 'string' ? reveal : null);
 }
-function scrollRowIntoView(id) {
-  tbody.querySelector(`tr[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' });
+function scrollRowIntoView(id) { revealInList(tbody, [id], id); revealInList($('#workTbody'), [id], id); }
+
+function rowVisible(wrap, tr) {
+  const w = wrap.getBoundingClientRect(), r = tr.getBoundingClientRect();
+  const head = wrap.querySelector('thead')?.getBoundingClientRect().height || 0;
+  return r.top >= w.top + head - 1 && r.bottom <= w.bottom + 1;
+}
+function revealInList(tb, ids, primary) {
+  const wrap = tb.closest('.table-wrap');
+  if (!wrap || !wrap.offsetParent) return;           // hidden / collapsed
+  const rows = ids.map(id => tb.querySelector(`tr[data-id="${CSS.escape(id)}"]`)).filter(Boolean);
+  if (!rows.length) return;
+  const p = primary && tb.querySelector(`tr[data-id="${CSS.escape(primary)}"]`);
+  let target = null;
+  if (p) { if (!rowVisible(wrap, p)) target = p; }
+  else if (!rows.some(tr => rowVisible(wrap, tr))) target = rows.reduce((a, b) => (a.offsetTop <= b.offsetTop ? a : b));
+  if (!target) return;
+  const head = wrap.querySelector('thead')?.offsetHeight || 0;
+  const top = target.offsetTop - head - (wrap.clientHeight - head - target.offsetHeight) / 2;
+  wrap.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+}
+
+/* the part of the map not covered by the floating toolbars / cards */
+function mapViewport() {
+  const r = svg.getBoundingClientRect();
+  const v = { left: r.left + 30, top: r.top + 70, right: r.right - 30, bottom: r.bottom - 70 };
+  for (const el of [$('#focusCard'), $('#props')]) {
+    if (el.hidden) continue;
+    const c = el.getBoundingClientRect();
+    if (c.left > r.left + r.width / 2) v.right = Math.min(v.right, c.left - 16);
+  }
+  return v;
+}
+const toScreen = ([x, y]) => { const r = svg.getBoundingClientRect(); return [r.left + ui.view.x + x * ui.view.k, r.top + ui.view.y + y * ui.view.k]; };
+function revealOnMap(ids, primary) {
+  const pts = ids.map(id => ui.dotPos.get(id)).filter(Boolean);
+  if (!pts.length) return;
+  const v = mapViewport();
+  const inView = p => { const [x, y] = toScreen(p); return x >= v.left && x <= v.right && y >= v.top && y <= v.bottom; };
+  const pp = primary && ui.dotPos.get(primary);
+  let focus = null;
+  if (pp) { if (!inView(pp)) focus = pp; }
+  else if (!pts.some(inView)) {
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+    focus = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+  }
+  if (!focus) return;
+  const r = svg.getBoundingClientRect();
+  const cx = (v.left + v.right) / 2 - r.left, cy = (v.top + v.bottom) / 2 - r.top;
+  animateView(cx - focus[0] * ui.view.k, cy - focus[1] * ui.view.k);
+}
+let viewAnim = 0;
+function animateView(tx, ty) {
+  cancelAnimationFrame(viewAnim);
+  const x0 = ui.view.x, y0 = ui.view.y, t0 = performance.now(), dur = 320;
+  const step = now => {
+    const t = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - t, 3);
+    ui.view.x = x0 + (tx - x0) * e;
+    ui.view.y = y0 + (ty - y0) * e;
+    renderMap();
+    if (t < 1) viewAnim = requestAnimationFrame(step);
+  };
+  viewAnim = requestAnimationFrame(step);
+}
+function revealSelection(primary) {
+  const ids = [...ui.sel];
+  revealInList(tbody, ids, primary);
+  revealInList($('#workTbody'), ids, primary);
+  revealOnMap(ids, primary);
+}
+
+/* ---------- working list actions ---------- */
+function workSnapshot() { const prev = [...ui.work]; return () => { ui.work = prev; saveWork(); render(); }; }
+function addToWork(ids, what = 'guests') {
+  const have = new Set(ui.work);
+  const add = ids.filter(id => !have.has(id) && guestById(id));
+  if (!ids.length) return toast('Nothing to add');
+  if (!add.length) return toast(`All ${plural(ids.length, 'guest')} already in the working list`);
+  const restore = workSnapshot();
+  ui.work.push(...add);
+  saveWork();
+  if (!ui.workOpen) { ui.workOpen = true; savePrefs(); }
+  render();
+  const dup = ids.length - add.length;
+  toast(`Added ${plural(add.length, 'guest')} (${what}) to working list${dup ? ` · ${dup} already there` : ''}`, { action: ['Undo', restore] });
+}
+function removeFromWork(ids) {
+  const rm = new Set(ids);
+  const n = ui.work.filter(id => rm.has(id)).length;
+  if (!n) return;
+  const restore = workSnapshot();
+  ui.work = ui.work.filter(id => !rm.has(id));
+  saveWork();
+  render();
+  toast(`Removed ${plural(n, 'guest')} from working list (not deleted)`, { action: ['Undo', restore] });
 }
 
 /* =====================================================================
@@ -602,7 +995,19 @@ function scrollRowIntoView(id) {
    ===================================================================== */
 function setFocus(id) {
   ui.focusTable = id || null;
+  filtersChanged();
+}
+/* After any list filter changes, keep only the selected guests the list still shows,
+   so nothing selected is hidden from view. */
+function filtersChanged() {
   render();
+  const vis = new Set(visibleGuests().map(g => g.id));
+  const before = ui.sel.size;
+  for (const id of [...ui.sel]) if (!vis.has(id)) ui.sel.delete(id);
+  if (ui.sel.size !== before) {
+    if (ui.anchor && !ui.sel.has(ui.anchor)) ui.anchor = null;
+    syncSelection();
+  }
 }
 function setMode(m) {
   ui.mode = m; ui.tool = 'select'; ui.draft = null;
@@ -654,21 +1059,21 @@ function moveGuests(ids, tid) {
   toast(msg, { undo: true, warn: !!s?.over });
 }
 
-function deleteGuests(ids) {
-  const set = new Set(ids);
-  if (!set.size) return;
-  pushUndo();
-  state.guests = state.guests.filter(g => !set.has(g.id));
-  ui.sel.clear();
-  afterChange();
-  toast(`Deleted ${plural(set.size, 'guest')}`, { undo: true });
+function selectSameStatus(status, additive) {
+  if (!status) return;
+  const gs = state.guests.filter(g => g.table && stats.has(g.table) && g.status === status);
+  const ids = gs.map(g => g.id);
+  if (!additive) ui.sel = new Set(ids); else ids.forEach(id => ui.sel.add(id));
+  ui.anchor = ids[0] || null;
+  syncSelection(true);
+  const nTables = new Set(gs.map(g => g.table)).size;
+  toast(`Selected ${plural(ids.length, `${STATUS[status].toLowerCase()} guest`)} across ${plural(nTables, 'table')}${additive ? ' (added)' : ''}`);
 }
-
 function selectTableGuests(tid, additive) {
   const ids = (stats.get(tid)?.guests || []).map(g => g.id);
   if (!additive) ui.sel = new Set(ids); else ids.forEach(id => ui.sel.add(id));
   ui.anchor = ids[0] || null;
-  syncSelection();
+  syncSelection(true);
   toast(`Selected ${plural(ids.length, 'guest')} at ${tableLabel(tid)}`);
 }
 
@@ -678,29 +1083,50 @@ function toTSV(ids) {
   const gs = ids.map(id => m.get(id)).filter(Boolean)
     .sort((a, b) => natCmp(tableLabel(a.table) || '￿', tableLabel(b.table) || '￿') || natCmp(a.id, b.id));
   const clean = v => String(v ?? '').replace(/[\t\r\n]+/g, ' ');
-  return [['ID', 'Name', 'Table', 'OIC', 'Status', 'Type', 'Group'].join('\t'),
-    ...gs.map(g => [g.id, g.name, tableLabel(g.table), g.oic, STATUS[g.status], g.type === 'standby' ? 'Standby' : 'Guest', g.group].map(clean).join('\t'))].join('\n');
+  return [['ID', 'Name', 'Organization', 'Table', 'OIC', 'Status', 'Type', 'Remark'].join('\t'),
+    ...gs.map(g => [g.id, g.name, g.org, tableLabel(g.table), g.oic, STATUS[g.status], g.type === 'standby' ? 'Standby' : 'Guest', g.remark].map(clean).join('\t'))].join('\n');
 }
 function doCopy(mode) {
   const ids = [...ui.sel].filter(id => guestById(id));
   if (!ids.length) { toast('Select guests first'); return null; }
   const tsv = toTSV(ids);
-  ui.clip = { mode, ids, tsv };
+  ui.clip = { mode, ids, tsv, source: ui.lastList };
   render();
-  toast(`${mode === 'cut' ? 'Cut' : 'Copied'} ${plural(ids.length, 'guest')} — ${ui.focusTable ? `press ${MOD}V to paste into ${focusLabel()}` : `click a table, then ${MOD}V`}${mode === 'copy' ? ' (also on clipboard for Excel)' : ''}`);
+  toast(`${mode === 'cut' ? 'Cut' : 'Copied'} ${plural(ids.length, 'guest')} — paste in the guest list (into the table chosen in the Table filter) or in the Working list${mode === 'copy' ? ' · also on clipboard for Excel' : ''}`);
   return tsv;
 }
-function pasteInternal() {
+const MAP_PASTE_MSG = 'Paste works in the guest list or the Working list — click in one of them first (or use its Paste button)';
+function setCtx(ctx) {
+  if (ui.lastList === ctx) return;
+  ui.lastList = ctx;
+  $('#listWrap').classList.toggle('ctx', ctx === 'main');
+  $('#workPanel').classList.toggle('ctx', ctx === 'work');
+}
+
+/* Paste only happens in a list:
+   - full guest list → into the table chosen in its Table filter (cut = move, copy = duplicate)
+   - Working list    → adds the guests to the Working list */
+function pasteInternal(target = ui.lastList) {
   const clip = ui.clip;
   if (!clip) return toast('Nothing to paste');
-  if (!ui.focusTable) return toast('Pick a paste target: click a table on the map, or choose one in the table filter', { warn: true });
+  if (target === 'map') return toast(MAP_PASTE_MSG, { warn: true });
+  const ids = clip.ids.filter(id => guestById(id));
+  if (target === 'work') {
+    if (clip.mode === 'cut' && clip.source === 'work') return toast('Those guests are already in the Working list');
+    if (clip.mode === 'cut') ui.clip = null;
+    addToWork(ids, 'pasted');
+    ui.sel = new Set(ids);
+    syncSelection(true);
+    return;
+  }
+  if (!ui.focusTable) return toast('Choose a table in the Table filter above the guest list, then paste', { warn: true });
   const tid = ui.focusTable === '__none' ? null : ui.focusTable;
   if (clip.mode === 'cut') {
-    const ids = clip.ids.filter(id => guestById(id));
     ui.clip = null;
+    if (clip.source === 'work') { ui.work = ui.work.filter(id => !ids.includes(id)); saveWork(); }   // cut out of the Working list
     moveGuests(ids, tid);
     ui.sel = new Set(ids);
-    syncSelection();
+    syncSelection(true);
     return;
   }
   // copy → duplicates with fresh IDs (e.g. the same person needs a second seat / plus-one placeholder)
@@ -742,16 +1168,18 @@ function parseDelimited(text) {
 }
 const parseStatus = v => /arriv|check|yes|present|✓|attend/i.test(v) ? 'arrived' : /absent|no.?show|declin|^no$/i.test(v) ? 'absent' : 'pending';
 
-function importGuests(rows, source) {
+function importGuests(rows, source, intoWork = false) {
   if (!rows.length) return toast('Nothing to import', { warn: true });
-  let idx = { id: 0, name: 1, table: 2, oic: 3, status: 4, type: 5, group: 6 };
+  let idx = { id: 0, name: 1, org: 2, table: 3, oic: 4, status: 5, type: 6, remark: 7 };
   const H = rows[0].map(h => h.trim().toLowerCase());
-  const isHeader = H.some(h => /^(guest\s*)?(id|name)$|^oic$|^table/.test(h));
+  const isHeader = H.some(h => /^(guest\s*)?(id|name)$|^oic$|^table|^org|organi[sz]ation|company/.test(h));
   if (isHeader) {
     idx = {};
     const set = (k, i) => { if (idx[k] === undefined) idx[k] = i; };
     H.forEach((h, i) => {
       if (/^(guest\s*)?(id|no\.?|#)$/.test(h)) set('id', i);
+      else if (/^org|organi[sz]ation|company|affiliation|employer|firm/.test(h)) set('org', i);
+      else if (/remark|note|comment|dietary|special|request/.test(h)) set('remark', i);
       else if (/name/.test(h)) set('name', i);
       else if (/table/.test(h)) set('table', i);
       else if (/oic|officer|in.?charge|host/.test(h)) set('oic', i);
@@ -759,6 +1187,8 @@ function importGuests(rows, source) {
       else if (/type|category/.test(h)) set('type', i);
       else if (/group|pool|dept/.test(h)) set('group', i);
     });
+    if (idx.remark === undefined && idx.group !== undefined) idx.remark = idx.group;
+    delete idx.group;
     rows = rows.slice(1);
   } else if (rows.every(r => r.length === 1)) {
     idx = { name: 0 };   // a plain list of names
@@ -772,7 +1202,7 @@ function importGuests(rows, source) {
     const m = String(t.label).match(/^t\s*(\d+)$/i);
     if (m) tIndex.set(m[1], t.id);
   }
-  const defaultTable = ui.focusTable && ui.focusTable !== '__none' ? ui.focusTable : null;
+  const defaultTable = !intoWork && ui.focusTable && ui.focusTable !== '__none' ? ui.focusTable : null;
   const hasTable = idx.table !== undefined;
 
   pushUndo();
@@ -786,21 +1216,21 @@ function importGuests(rows, source) {
     const table = hasTable ? (tRaw ? tIndex.get(tRaw.toLowerCase()) ?? null : null) : defaultTable;
     const stRaw = get(r, 'status');
     const typeRaw = get(r, 'type');
-    const group = get(r, 'group');
     const type = /stand|^sb$/i.test(typeRaw) ? 'standby' : 'guest';
     const ex = id && byId.get(id.toLowerCase());
     if (ex) {
       if (name) ex.name = name;
+      if (idx.org !== undefined && get(r, 'org')) ex.org = get(r, 'org');
+      if (idx.remark !== undefined) ex.remark = get(r, 'remark');
       if (hasTable) ex.table = table;
       if (get(r, 'oic')) ex.oic = get(r, 'oic');
       if (stRaw) { const st = parseStatus(stRaw); if (st !== ex.status) { ex.status = st; ex.checkedInAt = st === 'arrived' ? Date.now() : null; } }
       if (typeRaw) ex.type = type;
-      if (idx.group !== undefined) ex.group = group;
       updated++; touched.push(ex.id);
     } else {
       if (!id) id = nextGuestId(type === 'standby' ? 'S' : 'G');
       const st = parseStatus(stRaw);
-      const g = { id, name: name || id, table, oic: get(r, 'oic'), status: st, type, group, checkedInAt: st === 'arrived' ? Date.now() : null };
+      const g = { id, name: name || id, org: get(r, 'org'), remark: get(r, 'remark'), table, oic: get(r, 'oic'), status: st, type, checkedInAt: st === 'arrived' ? Date.now() : null };
       state.guests.push(g);
       byId.set(id.toLowerCase(), g);
       added++; touched.push(id);
@@ -808,8 +1238,9 @@ function importGuests(rows, source) {
   }
   if (!added && !updated) { hist.undo.pop(); return toast('No guest rows found', { warn: true }); }
   ui.sel = new Set(touched);
+  if (intoWork) { const have = new Set(ui.work); ui.work.push(...touched.filter(id => !have.has(id))); saveWork(); }
   afterChange();
-  toast(`Imported from ${source}: ${added} added, ${updated} updated${!hasTable && defaultTable ? ` → ${tableLabel(defaultTable)}` : ''}`, { undo: true, ok: true });
+  toast(`Imported from ${source}${intoWork ? ' into the Working list' : ''}: ${added} added, ${updated} updated${!hasTable && defaultTable ? ` → ${tableLabel(defaultTable)}` : ''}`, { undo: true, ok: true });
 }
 
 function download(name, text, type) {
@@ -821,9 +1252,9 @@ function download(name, text, type) {
 }
 function exportCSV() {
   const q = v => { v = String(v ?? ''); return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
-  const lines = [['Guest ID', 'Name', 'Table', 'OIC', 'Status', 'Type', 'Group', 'Checked in'].join(',')];
+  const lines = [['Guest ID', 'Name', 'Organization', 'Table', 'OIC', 'Status', 'Type', 'Remark', 'Checked in'].join(',')];
   for (const g of [...state.guests].sort((a, b) => natCmp(a.id, b.id))) {
-    lines.push([g.id, g.name, tableLabel(g.table), g.oic, STATUS[g.status], g.type === 'standby' ? 'Standby' : 'Guest', g.group, g.checkedInAt ? new Date(g.checkedInAt).toISOString() : ''].map(q).join(','));
+    lines.push([g.id, g.name, g.org, tableLabel(g.table), g.oic, STATUS[g.status], g.type === 'standby' ? 'Standby' : 'Guest', g.remark, g.checkedInAt ? new Date(g.checkedInAt).toISOString() : ''].map(q).join(','));
   }
   download(`${(state.eventName || 'guests').replace(/[^\w-]+/g, '_')}_guests.csv`, '﻿' + lines.join('\r\n'), 'text/csv');
 }
@@ -839,6 +1270,7 @@ function importProject(text) {
 }
 function replaceState(s, msg) {
   pushUndo();
+  migrateGroups(s.guests || []);
   state = s;
   ui.sel.clear(); ui.focusTable = null; ui.selItem = null; ui.clip = null; ui.draft = null;
   afterChange(); fit();
@@ -852,6 +1284,11 @@ function placeItem(tool, p) {
   let it;
   if (tool === 'round') it = { id: uid('t'), kind: 'table', shape: 'round', x, y, w: 100, h: 100, seats: 10, label: nextTableLabel() };
   else if (tool === 'rect') it = { id: uid('t'), kind: 'table', shape: 'rect', x, y, w: 200, h: 60, seats: 8, label: nextTableLabel() };
+  else if (tool === 'door') {
+    const n = state.items.filter(i => i.kind === 'door').length;
+    it = { id: uid('d'), kind: 'door', shape: 'door', x, y, w: 100, h: 14, angle: 0, swing: 1, label: n ? `Door ${n + 1}` : 'Entrance' };
+    if (!snapDoorToWall(it, state.boundaries, 60)) toast('Tip: click near a boundary wall and the door snaps onto it');
+  }
   else it = { id: uid('s'), kind: 'stage', shape: 'rect', x, y, w: 360, h: 100, label: 'Stage' };
   state.items.push(it);
   ui.selItem = it.id;
@@ -866,7 +1303,8 @@ function duplicateShape(id) {
     const b = { id: uid('b'), label: `${s.label || 'Area'} copy`, points: s.points.map(([x, y]) => [x + 40, y + 40]) };
     state.boundaries.push(b); ui.selItem = b.id;
   } else {
-    const c = { ...s, id: uid(s.kind === 'table' ? 't' : 's'), x: s.x + 40, y: s.y + 40 };
+    const c = { ...s, id: uid(s.kind === 'table' ? 't' : s.kind === 'door' ? 'd' : 's'), x: s.x + 40, y: s.y + 40 };
+    if (c.kind === 'door') snapDoorToWall(c);
     if (c.kind === 'table') c.label = nextTableLabel();
     state.items.push(c); ui.selItem = c.id;
   }
@@ -938,9 +1376,11 @@ function fit() {
 /* =====================================================================
    EVENTS — map
    ===================================================================== */
-let drag = null, spaceDown = false, lastTableClick = {};
+let drag = null, spaceDown = false, lastTableClick = {}, lastSeatClick = {};
 
 svg.addEventListener('pointerdown', e => {
+  cancelAnimationFrame(viewAnim);
+  setCtx('map');
   if (e.button === 2) return;
   const p = toWorld(e), tgt = e.target, design = ui.mode === 'design';
   const mod = e.shiftKey || e.metaKey || e.ctrlKey;
@@ -958,16 +1398,23 @@ svg.addEventListener('pointerdown', e => {
     else drag = { ...base, type: 'bndrect', cur: snapPt(p) };
     return;
   }
-  if (design && ['round', 'rect', 'stage'].includes(ui.tool)) { placeItem(ui.tool, p); return; }
+  if (design && ['round', 'rect', 'stage', 'door'].includes(ui.tool)) { placeItem(ui.tool, p); return; }
 
   const seat = tgt.closest('[data-guest]');
   if (seat) {
-    const id = seat.dataset.guest, was = ui.sel.has(id);
+    const id = seat.dataset.guest, was = ui.sel.has(id), now = Date.now();
+    // double-click a seat → select every seated guest with the same status, across all tables
+    if (lastSeatClick.id === id && now - lastSeatClick.t < 400) {
+      lastSeatClick = {};
+      selectSameStatus(guestById(id)?.status, mod);
+      return;
+    }
+    lastSeatClick = { id, t: now };
     if (mod) { was ? ui.sel.delete(id) : ui.sel.add(id); }
     else if (!was) ui.sel = new Set([id]);
     ui.anchor = id;
     syncSelection();
-    scrollRowIntoView(id);
+    if (ui.sel.has(id)) { revealInList(tbody, [id], id); revealInList($('#workTbody'), [id], id); }
     drag = { ...base, type: 'guests', collapse: !mod && was ? id : null };
     return;
   }
@@ -1023,13 +1470,23 @@ window.addEventListener('pointermove', e => {
       if (first) pushUndo();
       const dx = snap(p.x - drag.start.x), dy = snap(p.y - drag.start.y);
       if (drag.boundary) boundaryById(drag.id).points = drag.orig.map(([x, y]) => [x + dx, y + dy]);
-      else { const it = itemById(drag.id); it.x = drag.orig.x + dx; it.y = drag.orig.y + dy; }
+      else {
+        const it = itemById(drag.id);
+        it.x = drag.orig.x + dx; it.y = drag.orig.y + dy;
+        if (it.kind === 'door' && !e.altKey) snapDoorToWall(it);
+      }
       renderMapSoon();
       break;
     }
     case 'resize': {
       if (first) pushUndo();
       const it = itemById(drag.id);
+      if (it.kind === 'door') {
+        const a = (it.angle || 0) * Math.PI / 180;
+        it.w = Math.max(40, snap(Math.abs((p.x - it.x) * Math.cos(a) + (p.y - it.y) * Math.sin(a)) * 2));
+        renderMapSoon();
+        break;
+      }
       const w = Math.max(30, snap(Math.abs(p.x - it.x) * 2)), h = Math.max(20, snap(Math.abs(p.y - it.y) * 2));
       if (it.shape === 'round') it.w = it.h = Math.max(40, Math.max(w, h));
       else { it.w = w; it.h = h; }
@@ -1060,8 +1517,10 @@ window.addEventListener('pointermove', e => {
       const el = document.elementFromPoint(e.clientX, e.clientY);
       const tid = el?.closest?.('[data-table]')?.dataset.table || null;
       if (tid !== ui.dropTarget) { ui.dropTarget = tid; renderMapSoon(); }
+      drag.toWork = !!el?.closest?.('#workPanel');
+      workPanel.classList.toggle('drop', drag.toWork);
       ghost.hidden = false;
-      ghost.textContent = `Move ${plural(ui.sel.size, 'guest')}${tid ? ` → ${tableLabel(tid)}` : ''}`;
+      ghost.textContent = drag.toWork ? `Add ${plural(ui.sel.size, 'guest')} to working list` : `Move ${plural(ui.sel.size, 'guest')}${tid ? ` → ${tableLabel(tid)}` : ''}`;
       ghost.style.transform = `translate(${e.clientX + 14}px, ${e.clientY + 12}px)`;
       break;
     }
@@ -1097,13 +1556,15 @@ window.addEventListener('pointerup', () => {
     }
     case 'marquee':
       if (!d.moved && !d.additive) { ui.sel.clear(); ui.focusTable = null; render(); }
-      else renderMapSoon();
+      else { renderMapSoon(); if (d.moved) syncSelection(true); }
       break;
     case 'guests': {
       $('#ghost').hidden = true;
       const tid = ui.dropTarget;
       ui.dropTarget = null;
-      if (d.moved && tid) moveGuests([...ui.sel], tid);
+      workPanel.classList.remove('drop');
+      if (d.moved && d.toWork) { addToWork([...ui.sel], 'from map'); renderMapSoon(); }
+      else if (d.moved && tid) moveGuests([...ui.sel], tid);
       else if (!d.moved && d.collapse) { ui.sel = new Set([d.collapse]); syncSelection(); }
       else renderMapSoon();
       break;
@@ -1123,6 +1584,7 @@ window.addEventListener('pointerup', () => {
 
 svg.addEventListener('wheel', e => {
   e.preventDefault();
+  cancelAnimationFrame(viewAnim);
   if (e.ctrlKey || e.metaKey) zoomAt(e.clientX, e.clientY, Math.exp(-clamp(e.deltaY, -50, 50) * 0.01));
   else { ui.view.x -= e.deltaX; ui.view.y -= e.deltaY; applyView(); }
 }, { passive: false });
@@ -1146,8 +1608,20 @@ svg.addEventListener('drop', e => {
   if (tid && ids.length) moveGuests(ids, tid); else renderMapSoon();
 });
 
-$('#zoomIn').onclick = () => { const r = svg.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1.25); };
-$('#zoomOut').onclick = () => { const r = svg.getBoundingClientRect(); zoomAt(r.left + r.width / 2, r.top + r.height / 2, 0.8); };
+/* + / − step through these zoom levels. A map sitting on one of them was zoomed on purpose,
+   so dragging the splitter keeps that zoom; any other zoom (e.g. after Fit) is refitted. */
+const ZOOM_STEPS = [25, 50, 75, 100, 125, 150, 200, 300, 400];
+const atZoomStep = () => ZOOM_STEPS.includes(Math.round(ui.view.k * 100)) && Math.abs(ui.view.k * 100 - Math.round(ui.view.k * 100)) < 0.01;
+function zoomStep(dir) {
+  const cur = ui.view.k * 100;
+  const t = dir > 0 ? (ZOOM_STEPS.find(z => z > cur + 0.5) ?? 400) : ([...ZOOM_STEPS].reverse().find(z => z < cur - 0.5) ?? 15);
+  const r = svg.getBoundingClientRect();
+  zoomAt(r.left + r.width / 2, r.top + r.height / 2, t / 100 / ui.view.k);
+  ui.view.k = clamp(t / 100, 0.15, 4);            // land exactly on the step
+  applyView();
+}
+$('#zoomIn').onclick = () => zoomStep(1);
+$('#zoomOut').onclick = () => zoomStep(-1);
 $('#zoomFit').onclick = fit;
 
 $$('[data-tool]').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool)));
@@ -1167,6 +1641,7 @@ $('#props').addEventListener('input', e => {
   else if (prop === 'd') s.w = s.h = clamp(num, 40, 400);
   else if (prop === 'w') s.w = clamp(num, 30, 3000);
   else if (prop === 'h') s.h = clamp(num, 20, 3000);
+  else if (prop === 'angle') s.angle = ((Math.round(num) % 360) + 360) % 360;
   afterChange();
 });
 $('#props').addEventListener('click', e => {
@@ -1177,7 +1652,9 @@ $('#props').addEventListener('click', e => {
   pushUndo();
   if (a === 'round' && s.shape !== 'round') { s.shape = 'round'; s.w = s.h = 100; }
   if (a === 'rect' && s.shape !== 'rect') { s.shape = 'rect'; s.w = 200; s.h = 60; }
-  if (a === 'rotate') [s.w, s.h] = [s.h, s.w];
+  if (a === 'rotate') { if (s.kind === 'door') s.angle = ((s.angle || 0) + 90) % 360; else [s.w, s.h] = [s.h, s.w]; }
+  if (a === 'flip') s.swing = -(s.swing || 1);
+  if (a === 'snapwall' && !snapDoorToWall(s, state.boundaries, 400)) { hist.undo.pop(); return toast('No boundary wall nearby', { warn: true }); }
   $('#props').dataset.for = '';
   afterChange();
 });
@@ -1187,31 +1664,82 @@ $('#focusCard').addEventListener('click', e => {
   const a = e.target.closest('[data-fc]')?.dataset.fc;
   if (a === 'close') setFocus(null);
   if (a === 'selall') selectTableGuests(ui.focusTable, false);
-  if (a === 'paste') pasteInternal();
 });
 $('#focusCard').addEventListener('change', e => {
   if (e.target.dataset.fc === 'fill' && e.target.value) moveGuests([e.target.value], ui.focusTable);
 });
 
 /* splitter */
-$('#splitter').addEventListener('pointerdown', e => {
-  const sp = e.currentTarget, main = $('#split').getBoundingClientRect();
-  sp.setPointerCapture(e.pointerId);
-  sp.classList.add('dragging');
-  const move = ev => { ui.split = clamp((ev.clientX - main.left) / main.width * 100, 25, 75); $('#split').style.setProperty('--split', ui.split + '%'); };
-  const up = () => { sp.classList.remove('dragging'); sp.removeEventListener('pointermove', move); sp.removeEventListener('pointerup', up); savePrefs(); };
-  sp.addEventListener('pointermove', move);
-  sp.addEventListener('pointerup', up);
+/* Drag handles (map/list splitter, working-list resizer). Robust to fast drags: no text selection
+   or native row drag can start, and the drag always ends — on pointerup, pointercancel, lost capture,
+   window blur, or a move that arrives with the button already released. */
+function bindResizeHandle(el, cursor, begin) {
+  el.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    getSelection()?.removeAllRanges();
+    document.body.style.setProperty('--resize-cursor', cursor);   // begin() may override it
+    const onDrag = begin(e);
+    try { el.setPointerCapture(e.pointerId); } catch { /* synthetic events */ }
+    el.classList.add('dragging');
+    document.body.classList.add('resizing');
+    let done = false;
+    const move = ev => { if (ev.pointerId !== e.pointerId) return; if (!(ev.buttons & 1)) return end(); ev.preventDefault(); onDrag(ev); };
+    const end = () => {
+      if (done) return; done = true;
+      el.classList.remove('dragging');
+      document.body.classList.remove('resizing');
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+      window.removeEventListener('blur', end);
+      el.removeEventListener('lostpointercapture', end);
+      savePrefs();
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+    window.addEventListener('blur', end);
+    el.addEventListener('lostpointercapture', end);
+  });
+}
+// no row drag or text selection can start while a handle is being dragged
+document.addEventListener('dragstart', e => { if (document.body.classList.contains('resizing')) e.preventDefault(); }, true);
+document.addEventListener('selectstart', e => { if (document.body.classList.contains('resizing')) e.preventDefault(); }, true);
+
+bindResizeHandle($('#splitter'), 'col-resize', () => {
+  const main = $('#split').getBoundingClientRect();
+  const keepZoom = atZoomStep();
+  return ev => {
+    const before = svg.getBoundingClientRect();
+    ui.split = clamp((ev.clientX - main.left) / main.width * 100, 25, 75);
+    $('#split').style.setProperty('--split', ui.split + '%');
+    applyListLayout();
+    if (keepZoom) {        // same zoom, same centre
+      const after = svg.getBoundingClientRect();
+      ui.view.x += (after.width - before.width) / 2; ui.view.y += (after.height - before.height) / 2;
+      applyView();
+    } else fit();
+  };
+});
+bindResizeHandle($('#workResizer'), 'row-resize', () => {
+  const view = $('#guestsView').getBoundingClientRect();
+  const side = $('#guestsView').classList.contains('side');
+  document.body.style.setProperty('--resize-cursor', side ? 'col-resize' : 'row-resize');
+  return ev => {
+    if (side) { ui.workW = Math.round(clamp(view.right - ev.clientX - 3, 260, view.width - 380)); $('#guestsView').style.setProperty('--workW', ui.workW + 'px'); }
+    else { ui.workH = Math.round(clamp(view.bottom - ev.clientY - 30, 90, view.height - 220)); $('#guestsView').style.setProperty('--workH', ui.workH + 'px'); }
+  };
 });
 
 /* =====================================================================
    EVENTS — list
    ===================================================================== */
-function clickGuest(id, e, toggle) {
+function clickGuest(id, e, toggle, order = ui.visibleIds) {
   const mod = e.metaKey || e.ctrlKey;
-  if (e.shiftKey && ui.anchor && ui.visibleIds.includes(ui.anchor)) {
-    const a = ui.visibleIds.indexOf(ui.anchor), b = ui.visibleIds.indexOf(id);
-    const range = ui.visibleIds.slice(Math.min(a, b), Math.max(a, b) + 1);
+  if (e.shiftKey && ui.anchor && order.includes(ui.anchor)) {
+    const a = order.indexOf(ui.anchor), b = order.indexOf(id);
+    const range = order.slice(Math.min(a, b), Math.max(a, b) + 1);
     if (mod || toggle) range.forEach(x => ui.sel.add(x)); else ui.sel = new Set(range);
   } else if (mod || toggle) {
     ui.sel.has(id) ? ui.sel.delete(id) : ui.sel.add(id);
@@ -1220,48 +1748,161 @@ function clickGuest(id, e, toggle) {
     ui.sel = new Set([id]);
     ui.anchor = id;
   }
+  setCursor(id);
+  syncSelection(ui.sel.has(id) ? id : true);
+}
+/* Keyboard selection in the guest list / working list.
+   The cursor is the moving end of a Shift range; it only counts while the anchor it was set with is unchanged. */
+function setCursor(id) { ui.cursor = id; ui.cursorAnchor = ui.anchor; }
+function arrowSelect(step, extend) {
+  const list = ui.lastList === 'work' ? 'work' : 'main';
+  const order = list === 'work' ? ui.workVisibleIds : ui.visibleIds;
+  if (!order.length) return;
+  const has = id => id != null && order.includes(id);
+  const cur = has(ui.cursor) && ui.cursorAnchor === ui.anchor ? ui.cursor
+    : has(ui.anchor) ? ui.anchor : order.find(id => ui.sel.has(id));
+  let next;
+  if (!cur) {                                   // nothing selected in this list yet: start at the top / bottom
+    next = order[step > 0 ? 0 : order.length - 1];
+    ui.sel = new Set([next]); ui.anchor = next;
+  } else {
+    next = order[clamp(order.indexOf(cur) + step, 0, order.length - 1)];
+    if (extend) {
+      const anchor = has(ui.anchor) ? ui.anchor : cur;
+      const span = (x, y) => { const a = order.indexOf(x), b = order.indexOf(y); return order.slice(Math.min(a, b), Math.max(a, b) + 1); };
+      span(anchor, cur).forEach(id => ui.sel.delete(id));     // shrink or grow the range; picks outside it stay
+      span(anchor, next).forEach(id => ui.sel.add(id));
+      ui.anchor = anchor;
+    } else {
+      ui.sel = new Set([next]); ui.anchor = next;
+    }
+  }
+  setCursor(next);
   syncSelection();
+  $(list === 'work' ? '#workTbody' : '#guestTbody').querySelector(`tr[data-id="${CSS.escape(next)}"]`)?.scrollIntoView({ block: 'nearest' });
 }
 
-tbody.addEventListener('click', e => {
-  const oic = e.target.closest('[data-oic-select]');
-  if (oic) {
-    const o = oic.dataset.oicSelect;
-    const ids = visibleGuests().filter(g => (g.oic || '') === o).map(g => g.id);
-    ui.sel = new Set(ids); syncSelection();
-    return toast(`Selected ${plural(ids.length, 'guest')} for ${o || 'no OIC'} — ${MOD}C to copy the list`);
-  }
-  const ci = e.target.closest('[data-checkin]');
-  if (ci) return checkIn(ci.dataset.checkin);
-  const tr = e.target.closest('tr[data-id]');
-  if (!tr || e.target.closest('select, button')) return;
-  clickGuest(tr.dataset.id, e, e.target.classList.contains('ck'));
+function bindRows(tb, list) {
+  const order = () => list === 'work' ? ui.workVisibleIds : ui.visibleIds;
+  tb.addEventListener('click', e => {
+    ui.lastList = list;
+    const oic = e.target.closest('[data-oic-select]');
+    if (oic) {
+      const o = oic.dataset.oicSelect;
+      const ids = visibleGuests().filter(g => (g.oic || '') === o).map(g => g.id);
+      ui.sel = new Set(ids); syncSelection(true);
+      return toast(`Selected ${plural(ids.length, 'guest')} for ${o || 'no OIC'} — ${MOD}C to copy the list`);
+    }
+    const ci = e.target.closest('[data-checkin]');
+    if (ci) return checkIn(ci.dataset.checkin);
+    const rm = e.target.closest('[data-wrm]');
+    if (rm) return removeFromWork([rm.dataset.wrm]);
+    const tr = e.target.closest('tr[data-id]');
+    if (!tr || e.target.closest('select, button')) return;
+    clickGuest(tr.dataset.id, e, e.target.classList.contains('ck'), order());
+    if (e.target.classList.contains('ck')) e.target.blur();      // keep ↑/↓ working after ticking a box
+  });
+  tb.addEventListener('dblclick', e => {
+    const tr = e.target.closest('tr[data-id]');
+    if (tr && !e.target.closest('select, button, input')) openGuestDialog(tr.dataset.id);
+  });
+  tb.addEventListener('change', e => {
+    const id = e.target.dataset.id;
+    // Changing a dropdown on a selected row applies it to the whole selection (like a spreadsheet fill).
+    const ids = ui.sel.has(id) && ui.sel.size > 1 ? [...ui.sel] : [id];
+    if (e.target.classList.contains('tsel')) moveGuests(ids, e.target.value || null);
+    if (e.target.classList.contains('ssel')) setStatus(ids, e.target.value);
+  });
+  tb.addEventListener('dragstart', e => {
+    const tr = e.target.closest?.('tr[data-id]');
+    if (!tr) return;
+    ui.lastList = list;
+    if (!ui.sel.has(tr.dataset.id)) { ui.sel = new Set([tr.dataset.id]); ui.anchor = tr.dataset.id; syncSelection(); }
+    e.dataTransfer.setData(DND, JSON.stringify([...ui.sel]));
+    e.dataTransfer.setData('text/plain', toTSV([...ui.sel]));
+    e.dataTransfer.effectAllowed = 'copyMove';
+    const img = $('#dragImg');
+    img.textContent = `${plural(ui.sel.size, 'guest')} — drop on a map table${list === 'main' ? ' or the working list' : ''}`;
+    e.dataTransfer.setDragImage(img, 12, 12);
+  });
+}
+bindRows(tbody, 'main');
+bindRows($('#workTbody'), 'work');
+
+/* working list panel */
+const workPanel = $('#workPanel');
+workPanel.addEventListener('dragover', e => {
+  if (!e.dataTransfer.types.includes(DND)) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'copy';
+  workPanel.classList.add('drop');
 });
-tbody.addEventListener('dblclick', e => {
-  const tr = e.target.closest('tr[data-id]');
-  if (tr && !e.target.closest('select, button, input')) openGuestDialog(tr.dataset.id);
+workPanel.addEventListener('dragleave', e => { if (!workPanel.contains(e.relatedTarget)) workPanel.classList.remove('drop'); });
+workPanel.addEventListener('drop', e => {
+  e.preventDefault();
+  workPanel.classList.remove('drop');
+  let ids = [];
+  try { ids = JSON.parse(e.dataTransfer.getData(DND) || '[]'); } catch { /* ignore */ }
+  if (ids.length) addToWork(ids, 'dragged');
 });
-tbody.addEventListener('change', e => {
-  const id = e.target.dataset.id;
-  if (e.target.classList.contains('tsel')) moveGuests([id], e.target.value || null);
-  if (e.target.classList.contains('ssel')) setStatus([id], e.target.value);
+// Clicking empty space in the guest list or working list (below/around the rows) clears the selection.
+for (const wrap of [$('#listWrap'), $('#workWrap')]) wrap.addEventListener('click', e => {
+  if (e.target.closest('tbody tr[data-id], thead, input, select, button, a')) return;
+  if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+  const r = wrap.getBoundingClientRect();                       // ignore clicks on the scrollbars
+  if (e.clientX - r.left > wrap.clientWidth || e.clientY - r.top > wrap.clientHeight) return;
+  if (getSelection().toString()) return;                       // finished selecting text, not a click
+  if (ui.sel.size) { ui.sel.clear(); ui.anchor = null; syncSelection(); }
 });
-tbody.addEventListener('dragstart', e => {
-  const tr = e.target.closest?.('tr[data-id]');
-  if (!tr) return;
-  if (!ui.sel.has(tr.dataset.id)) { ui.sel = new Set([tr.dataset.id]); ui.anchor = tr.dataset.id; syncSelection(); }
-  e.dataTransfer.setData(DND, JSON.stringify([...ui.sel]));
-  e.dataTransfer.setData('text/plain', toTSV([...ui.sel]));
-  e.dataTransfer.effectAllowed = 'copyMove';
-  const img = $('#dragImg');
-  img.textContent = `Move ${plural(ui.sel.size, 'guest')} — drop on a table`;
-  e.dataTransfer.setDragImage(img, 12, 12);
+$('#workToggle').addEventListener('click', () => { ui.workOpen = !ui.workOpen; savePrefs(); renderWork(); });
+$('.work-head').addEventListener('dblclick', e => { if (!e.target.closest('button, input, label')) $('#workToggle').click(); });
+const workSelShown = () => ui.workVisibleIds.filter(id => ui.sel.has(id));
+$('#workRemove').addEventListener('click', () => removeFromWork(workSelShown()));
+$('#workFilterBtn').addEventListener('click', () => {
+  ui.workF.open = !ui.workF.open;
+  if (ui.workF.open && !ui.workOpen) { ui.workOpen = true; savePrefs(); }
+  renderWork();
+  if (ui.workF.open) $('#workSearch').focus();
+});
+const ws = $('#workSearch');
+ws.addEventListener('focus', () => { ui.lastList = 'work'; setCtx('work'); });
+ws.addEventListener('input', () => {
+  const q = parseQuery(ws.value, ui.workF.terms);
+  ui.workF.q = ws.value; ui.workF.terms = q.terms; markSearchBox(ws, q);
+  workFiltersChanged(false);
+});
+ws.addEventListener('keydown', e => { if (e.key === 'Escape' && ws.value) { e.stopPropagation(); ws.value = ''; ws.dispatchEvent(new Event('input')); } });
+$('#workChips').addEventListener('click', e => { const b = e.target.closest('[data-wstatus]'); if (b) { ui.workF.status = b.dataset.wstatus; workFiltersChanged(true); } });
+$('#workTableF').addEventListener('change', e => { ui.workF.table = e.target.value; workFiltersChanged(true); });
+$('#workOrgF').addEventListener('change', e => { ui.workF.org = e.target.value; workFiltersChanged(true); });
+function clearWorkFilters() { Object.assign(ui.workF, { q: '', terms: [], status: 'all', table: '', org: 'all' }); ws.value = ''; markSearchBox(ws, { regex: false }); workFiltersChanged(false); }
+$('#workFClear').addEventListener('click', clearWorkFilters);
+$('#workTbody').addEventListener('click', e => { if (e.target.closest('[data-wclear]')) clearWorkFilters(); });
+$('#workClear').addEventListener('click', () => {
+  const n = ui.work.length, restore = workSnapshot();
+  ui.work = []; saveWork(); render();
+  toast(`Cleared working list (${plural(n, 'guest')})`, { action: ['Undo', restore] });
+});
+$('#workMapToggle').addEventListener('change', e => { ui.workMap = e.target.checked; savePrefs(); renderMapSoon(); });
+$('#ckWork').addEventListener('change', e => {
+  ui.lastList = 'work';
+  ui.workVisibleIds.forEach(id => e.target.checked ? ui.sel.add(id) : ui.sel.delete(id));
+  syncSelection(true);
 });
 
 $('#ckAll').addEventListener('change', e => {
+  ui.lastList = 'main';
   if (e.target.checked) ui.visibleIds.forEach(id => ui.sel.add(id));
   else ui.visibleIds.forEach(id => ui.sel.delete(id));
-  syncSelection();
+  syncSelection(true);
+});
+// Working list headers: ascending → descending → back to the order guests were added.
+$('#workTable thead').addEventListener('click', e => {
+  const th = e.target.closest('th[data-wsort]');
+  if (!th) return;
+  const k = th.dataset.wsort, s = ui.workSort;
+  ui.workSort = s.key !== k ? { key: k, dir: 1 } : s.dir > 0 ? { key: k, dir: -1 } : { key: null, dir: 1 };
+  renderWork();
 });
 $('#guestTable thead').addEventListener('click', e => {
   const th = e.target.closest('th[data-sort]');
@@ -1272,10 +1913,14 @@ $('#guestTable thead').addEventListener('click', e => {
 });
 
 const search = $('#search');
+search.addEventListener('focus', () => { ui.lastList = 'main'; });
 search.addEventListener('input', () => {
+  const q = parseQuery(search.value, ui.terms);
   ui.query = search.value;
-  ui.terms = ui.query.toLowerCase().split(/\s+/).filter(Boolean);
+  ui.terms = q.terms;
+  markSearchBox(search, q);
   renderList();
+  renderWork();
   renderMapSoon();
 });
 search.addEventListener('keydown', e => {
@@ -1296,16 +1941,17 @@ $('#filterChips').addEventListener('click', e => {
   if (!b) return;
   ui.filter = b.dataset.filter;
   if (ui.filter === 'standby' && ui.focusTable) ui.focusTable = null;
-  render();
+  filtersChanged();
 });
 $('#groupChips').addEventListener('click', e => {
   const b = e.target.closest('[data-group]');
-  if (b) { ui.group = b.dataset.group; render(); }
+  if (b) { ui.group = b.dataset.group; filtersChanged(); }
 });
 $('#groupChips').addEventListener('change', e => {
-  if (e.target.id === 'incSeated') { ui.includeSeated = e.target.checked; render(); }
+  if (e.target.id === 'incSeated') { ui.includeSeated = e.target.checked; filtersChanged(); }
 });
 $('#tableFilter').addEventListener('change', e => setFocus(e.target.value || null));
+$('#orgFilter').addEventListener('change', e => { ui.org = e.target.value; filtersChanged(); });
 $('#clearFocus').addEventListener('click', () => setFocus(null));
 
 $$('.tabs [data-tab]').forEach(b => b.addEventListener('click', () => {
@@ -1326,13 +1972,16 @@ $('#summaryTable').addEventListener('dblclick', e => {
 
 /* action bar */
 $('#addGuestBtn').addEventListener('click', () => openGuestDialog(null));
+$('#remarkSelect').addEventListener('change', e => { const v = e.target.value; e.target.value = ''; if (v) selectByRemark(v, false); });
 $$('#actionbar [data-bulk]').forEach(b => b.addEventListener('click', () => setStatus([...ui.sel], b.dataset.bulk)));
 $('#bulkMove').addEventListener('change', e => { if (e.target.value) moveGuests([...ui.sel], e.target.value); e.target.value = ''; });
-const writeClipboard = tsv => { if (tsv) navigator.clipboard?.writeText(tsv).catch(() => {}); };
-$('#copyBtn').addEventListener('click', () => writeClipboard(doCopy('copy')));
-$('#cutBtn').addEventListener('click', () => writeClipboard(doCopy('cut')));
-$('#pasteBtn').addEventListener('click', pasteInternal);
-$('#delBtn').addEventListener('click', () => deleteGuests([...ui.sel]));
+// which list the mouse is over, for the A (select all) shortcut
+$('#guestsView').addEventListener('mouseover', e => {
+  ui.hoverList = $('#workPanel').contains(e.target) ? 'work' : $('#listWrap').contains(e.target) ? 'main' : null;
+});
+$('#guestsView').addEventListener('mouseleave', () => { ui.hoverList = null; });
+// clicking anywhere in the guest-list side sets the paste / ⌘A / Delete context
+$('#guestsView').addEventListener('pointerdown', e => setCtx($('#workPanel').contains(e.target) ? 'work' : 'main'), true);
 
 /* =====================================================================
    EVENTS — global
@@ -1354,7 +2003,7 @@ document.addEventListener('keydown', e => {
   if (mod && k.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
   if (mod && k.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
   if (isFormField(t)) return;
-  if (mod && k.toLowerCase() === 'a') { e.preventDefault(); ui.sel = new Set(ui.visibleIds); syncSelection(); return; }
+  if (mod && k.toLowerCase() === 'a') { e.preventDefault(); ui.sel = new Set(ui.lastList === 'work' ? ui.workVisibleIds : ui.visibleIds); syncSelection(true); return; }
   if (mod && k.toLowerCase() === 'd') { e.preventDefault(); if (ui.mode === 'design' && ui.selItem) duplicateShape(ui.selItem); return; }
   if (mod || e.altKey) return;   // copy / cut / paste arrive as clipboard events
   if (k === 'Escape') {
@@ -1370,12 +2019,25 @@ document.addEventListener('keydown', e => {
   if (k === 'Delete' || k === 'Backspace') {
     e.preventDefault();
     if (ui.mode === 'design' && ui.selItem) deleteShape(ui.selItem);
-    else if (ui.sel.size) deleteGuests([...ui.sel]);
+    else if (ui.lastList === 'work' && workSelShown().length) removeFromWork(workSelShown());
     return;
   }
+  if (k.toLowerCase() === 'a' && ui.hoverList && ui.tab === 'guests') {     // A over a list = select everyone shown in it
+    const list = ui.hoverList, ids = list === 'work' ? ui.workVisibleIds : ui.visibleIds;
+    ui.lastList = list; setCtx(list);
+    ui.sel = new Set(ids); ui.anchor = ids[0] || null; setCursor(ui.anchor);
+    syncSelection();
+    return;
+  }
+  if (k.toLowerCase() === 'w' && ui.sel.size) { e.shiftKey ? removeFromWork([...ui.sel]) : addToWork([...ui.sel], 'selected'); return; }
   if (k === '/') { e.preventDefault(); search.focus(); search.select(); return; }
+  if ((k === 'ArrowUp' || k === 'ArrowDown') && ui.tab === 'guests' && !(ui.mode === 'design' && ui.selItem)) {
+    e.preventDefault();
+    arrowSelect(k === 'ArrowUp' ? -1 : 1, e.shiftKey);
+    return;
+  }
   if (ui.mode === 'design') {
-    const tools = { v: 'select', b: 'boundary', t: 'round', r: 'rect', s: 'stage' };
+    const tools = { v: 'select', b: 'boundary', t: 'round', r: 'rect', s: 'stage', d: 'door' };
     if (tools[k.toLowerCase()]) { setTool(tools[k.toLowerCase()]); return; }
     if (ui.selItem && k.startsWith('Arrow')) {
       e.preventDefault();
@@ -1406,12 +2068,14 @@ document.addEventListener('cut', e => {
 document.addEventListener('paste', e => {
   if (dlg.open || isTextField(document.activeElement)) return;
   e.preventDefault();
+  if (ui.lastList === 'map') return toast(MAP_PASTE_MSG, { warn: true });
   const text = (e.clipboardData?.getData('text/plain') || '').replace(/\r\n?/g, '\n');
   const ours = ui.clip && (!text.trim() || text.trim() === ui.clip.tsv.trim());
   if (ours) return pasteInternal();
-  if (/[\t\n,]/.test(text.trim())) return importGuests(parseDelimited(text), 'clipboard');
+  const intoWork = ui.lastList === 'work';
+  if (/[\t\n,]/.test(text.trim())) return importGuests(parseDelimited(text), 'clipboard', intoWork);
   if (ui.clip) return pasteInternal();
-  if (text.trim()) return importGuests([[text.trim()]], 'clipboard');
+  if (text.trim()) return importGuests([[text.trim()]], 'clipboard', intoWork);
 });
 
 /* header / menu */
@@ -1452,24 +2116,25 @@ function openGuestDialog(id) {
     id: nextGuestId(ui.filter === 'standby' ? 'S' : 'G'), name: '', oic: '', status: 'pending',
     table: ui.focusTable && ui.focusTable !== '__none' ? ui.focusTable : null,
     type: ui.filter === 'standby' ? 'standby' : 'guest',
-    group: ui.filter === 'standby' && ui.group !== 'all' ? ui.group : '',
+    remark: ui.filter === 'standby' && ui.group !== 'all' && ui.group !== '__none'
+      ? (state.guests.find(x => x.type === 'standby' && poolKey(x) === ui.group)?.remark || '').trim() : '',
+    org: ui.org !== 'all' ? ui.org : '',
   };
   if (!g) return;
   const f = form.elements;
   $('#dlgTitle').textContent = id ? `Edit ${g.name}` : 'Add guest';
   f.gtable.innerHTML = `<option value="">— Unassigned —</option>` + tableOptionList().map(o => `<option value="${o.id}">${esc(o.text)}</option>`).join('');
-  f.gid.value = g.id; f.gname.value = g.name; f.gtable.value = g.table || ''; f.goic.value = g.oic || '';
-  f.gstatus.value = g.status; f.gtype.value = g.type; f.ggroup.value = g.group || '';
+  f.gid.value = g.id; f.gname.value = g.name; f.gorg.value = g.org || ''; f.gremark.value = g.remark || ''; f.gtable.value = g.table || ''; f.goic.value = g.oic || '';
+  f.gstatus.value = g.status; f.gtype.value = g.type;
+  $('#remarkList').innerHTML = remarkIndex().map(([, v]) => `<option value="${esc(v.label)}">`).join('');
+  $('#orgList').innerHTML = [...new Set(state.guests.map(x => x.org).filter(Boolean))].sort(natCmp).map(o => `<option value="${esc(o)}">`).join('');
   $('#oicList').innerHTML = [...new Set(state.guests.map(x => x.oic).filter(Boolean))].sort(natCmp).map(o => `<option value="${esc(o)}">`).join('');
-  $('#groupList').innerHTML = [...new Set(state.guests.map(x => x.group).filter(Boolean))].sort(natCmp).map(o => `<option value="${esc(o)}">`).join('');
-  $('#dlgDelete').hidden = !id;
   dlg.showModal();
   f.gname.focus();
 }
 form.addEventListener('submit', e => {
   const action = e.submitter?.value;
   if (action === 'cancel') return;
-  if (action === 'delete') { deleteGuests([editingId]); return; }
   const f = form.elements;
   const id = f.gid.value.trim(), name = f.gname.value.trim();
   if (!id || !name) { e.preventDefault(); toast('Guest ID and name are required', { warn: true }); return; }
@@ -1480,7 +2145,7 @@ form.addEventListener('submit', e => {
   if (!g) { g = { checkedInAt: null }; state.guests.push(g); }
   const status = f.gstatus.value;
   Object.assign(g, {
-    id, name, table: f.gtable.value || null, oic: f.goic.value.trim(), type: f.gtype.value, group: f.ggroup.value.trim(),
+    id, name, org: f.gorg.value.trim(), remark: f.gremark.value.trim(), table: f.gtable.value || null, oic: f.goic.value.trim(), type: f.gtype.value,
     checkedInAt: status === 'arrived' ? (g.status === 'arrived' && g.checkedInAt ? g.checkedInAt : Date.now()) : null, status,
   });
   if (editingId && editingId !== id && ui.sel.delete(editingId)) ui.sel.add(id);
@@ -1493,20 +2158,22 @@ function toast(msg, opt = {}) {
   const el = document.createElement('div');
   el.className = `toast${opt.warn ? ' warn' : ''}${opt.ok ? ' ok' : ''}`;
   el.innerHTML = `<span>${esc(msg)}</span>`;
-  if (opt.undo) {
+  if (opt.undo || opt.action) {
+    const [label, fn] = opt.action || ['Undo', undo];
     const b = document.createElement('button');
-    b.textContent = 'Undo';
-    b.onclick = () => { undo(); el.remove(); };
+    b.textContent = label;
+    b.onclick = () => { fn(); el.remove(); };
     el.append(b);
   }
   const box = $('#toasts');
   box.append(el);
   while (box.children.length > 3) box.firstElementChild.remove();
-  setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 300); }, opt.undo ? 5000 : 2800);
+  setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 300); }, opt.undo || opt.action ? 5000 : 2800);
 }
 
 /* ---------- boot ---------- */
+$('#listWrap').classList.add('ctx');
 render();
 requestAnimationFrame(fit);
 let resizeT;
-window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(fit, 150); });
+window.addEventListener('resize', () => { applyListLayout(); clearTimeout(resizeT); resizeT = setTimeout(() => { if (!atZoomStep()) fit(); }, 150); });
