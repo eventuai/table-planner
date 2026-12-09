@@ -133,18 +133,21 @@ const ui = {
   selItem: null,          // selected floor shape (design mode)
   focusTable: null,       // table id | '__none' | null — filters list + paste target
   focusMore: [],
-  fStatuses: [],          // status chips chosen together (filter === 'multi')
+  fStatuses: [],          // chips chosen together (filter === 'multi') or struck out of All (filter === 'minus')
   hintHidden: !!prefs.hintHidden,   // map tips hidden (× on the tips, ? in the zoom bar brings them back)          // extra chosen tables (Shift/⌘-click on the map); focusTable is the first
   sel: new Set(), anchor: null,
   clip: null,             // { mode: 'copy' | 'cut', ids, tsv }
   view: { x: 0, y: 0, k: 1 },
   tab: 'guests', filter: 'all', group: 'all', org: 'all', query: '', terms: [],
-  sort: { key: 'id', dir: 1 }, includeSeated: false,
+  sort: { key: 'id', dir: 1 },
   draft: null, dropTarget: null, visibleIds: [], dotPos: new Map(),
   // working list: a scratch list of guests for easy selection
   workSort: { key: null, dir: 1 },
   workF: { open: false, q: '', terms: [], status: 'all', table: '', org: 'all' }, workVisibleIds: [],
   work: [], workOpen: prefs.workOpen ?? true, workH: prefs.workH || 260, workW: prefs.workW || 520, workMap: prefs.workMap ?? true,
+  tlOpen: prefs.tlOpen ?? true, tlH: prefs.tlH || 300,   // table lists under the map
+  tlView: { set: false, x: 12, y: 12, k: 1 },              // pan / zoom of the table lists canvas
+  tlOrder: [],            // guest ids in the order the table lists show them (Shift+click ranges)
   lastList: 'main',       // last area used: 'main' | 'work' | 'map' — decides where ⌘A / Delete / paste act
 };
 try { ui.work = JSON.parse(localStorage.getItem(WORK_KEY)) || []; } catch { ui.work = []; }
@@ -155,7 +158,7 @@ function save() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => { try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch { /* quota */ } }, 150);
 }
-const savePrefs = () => localStorage.setItem(PREF_KEY, JSON.stringify({ mode: ui.mode, split: ui.split, workOpen: ui.workOpen, workH: ui.workH, workW: ui.workW, workMap: ui.workMap, hintHidden: ui.hintHidden }));
+const savePrefs = () => localStorage.setItem(PREF_KEY, JSON.stringify({ mode: ui.mode, split: ui.split, workOpen: ui.workOpen, workH: ui.workH, workW: ui.workW, workMap: ui.workMap, hintHidden: ui.hintHidden, tlOpen: ui.tlOpen, tlH: ui.tlH }));
 const saveWork = () => localStorage.setItem(WORK_KEY, JSON.stringify(ui.work));
 
 function pushUndo() {
@@ -257,6 +260,11 @@ function matchGuest(g, terms) {
   return terms.every(t => hay.includes(t));
 }
 
+// what each status chip matches; Standby pool is unseated standbys, optionally one remark group
+const LIST_CHIPS = ['arrived', 'pending', 'absent', 'standby'];
+const inPool = (g, grp = ui.group) => g.type === 'standby' && !g.table && (grp === 'all' || poolKey(g) === grp);
+const chipMatch = (g, k, grp) => k === 'standby' ? inPool(g, grp) : g.status === k;
+
 function visibleGuests() {
   let gs = state.guests;
   const f = ui.focusTable;
@@ -264,9 +272,10 @@ function visibleGuests() {
   else if (f) { const ts = new Set(focusIds()); gs = gs.filter(g => ts.has(g.table)); }
   switch (ui.filter) {
     case 'arrived': case 'pending': case 'absent': gs = gs.filter(g => g.status === ui.filter); break;
-    case 'multi': gs = gs.filter(g => ui.fStatuses.includes(g.status)); break;   // several status chips (Shift/⌘-click)
+    case 'standby': gs = gs.filter(g => inPool(g)); break;
+    case 'multi': gs = gs.filter(g => ui.fStatuses.some(k => chipMatch(g, k))); break;          // several chips (Shift/⌘-click)
+    case 'minus': gs = gs.filter(g => !ui.fStatuses.some(k => chipMatch(g, k, 'all'))); break;  // All with chips struck out
     case 'followup': gs = gs.filter(g => g.type !== 'standby' && g.status !== 'arrived'); break;
-    case 'standby': gs = gs.filter(g => g.type === 'standby' && (ui.includeSeated || !g.table) && (ui.group === 'all' || poolKey(g) === ui.group)); break;
   }
   if (ui.org !== 'all') gs = gs.filter(g => (g.org || '') === ui.org);
   if (ui.terms.length) gs = gs.filter(g => matchGuest(g, ui.terms));
@@ -296,6 +305,7 @@ function render() {
   renderFocusCard();
   renderFilters();
   if (ui.tab === 'guests') { renderList(); renderWork(); } else renderSummary();
+  renderTableLists();
   renderActions();
 }
 function afterChange() { render(); save(); }
@@ -337,7 +347,7 @@ function renderToolbar() {
   $('#undoBtn').title = `Undo (${MOD}Z)`;
   $('#redoBtn').title = `Redo (${IS_MAC ? '⇧⌘Z' : 'Ctrl+Y'})`;
   $('#mapHint').hidden = ui.hintHidden;
-  $('#mapHint').innerHTML = `<span>${esc(hintText())}</span><button class="hint-x" data-hint="hide" title="Hide tips (? in the zoom bar shows them again)">×</button>`;
+  $('#mapHint').innerHTML = `<span>${esc(hintText())}</span><button class="hint-x" data-hint="hide" title="Hide tips (? at the top, next to Design | Live, shows them again)">×</button>`;
   $('#hintToggle').classList.toggle('on', !ui.hintHidden);
   $('#hintToggle').title = ui.hintHidden ? 'Show map tips' : 'Hide map tips';
   $('#split').style.setProperty('--split', ui.split + '%');
@@ -629,20 +639,22 @@ function renderFilters() {
     standby: count(g => g.type === 'standby' && !g.table),
   };
   $$('#filterChips [data-filter]').forEach(b => {
-    b.classList.toggle('on', b.dataset.filter === ui.filter || (ui.filter === 'multi' && ui.fStatuses.includes(b.dataset.filter)));
+    // 'minus' (Shift/⌘-click from All): All stays on, struck-out chips are crossed through
+    const f = b.dataset.filter, minus = ui.filter === 'minus';
+    b.classList.toggle('on', f === ui.filter || (ui.filter === 'multi' && ui.fStatuses.includes(f)) || (minus && f === 'all'));
+    b.classList.toggle('minus', minus && ui.fStatuses.includes(f));
     b.querySelector('i').textContent = counts[b.dataset.filter];
   });
 
   const gc = $('#groupChips');
-  gc.hidden = ui.filter !== 'standby';
+  gc.hidden = !(ui.filter === 'standby' || (ui.filter === 'multi' && ui.fStatuses.includes('standby')));
   if (!gc.hidden) {
     const sb = all.filter(g => g.type === 'standby');
     const groups = poolGroups(sb);
     if (ui.group !== 'all' && !groups.some(([k]) => k === ui.group)) ui.group = 'all';
     const avail = k => sb.filter(g => !g.table && (k === 'all' || poolKey(g) === k)).length;
     gc.innerHTML = [['all', { label: 'All' }], ...groups].map(([k, v]) =>
-      `<button data-group="${esc(k)}" class="${ui.group === k ? 'on' : ''}" title="${k === 'all' ? 'All standbys' : 'Standbys with this remark'}">${esc(v.label)} <i>${avail(k)}</i></button>`).join('') +
-      `<label><input type="checkbox" id="incSeated" ${ui.includeSeated ? 'checked' : ''}> include seated</label>`;
+      `<button data-group="${esc(k)}" class="${ui.group === k ? 'on' : ''}" title="${k === 'all' ? 'All standbys' : 'Standbys with this remark'}">${esc(v.label)} <i>${avail(k)}</i></button>`).join('');
   }
 
   const tf = $('#tableFilter');
@@ -783,6 +795,7 @@ function renderWork() {
   $('#guestsView').style.setProperty('--workH', ui.workH + 'px');
   $('#workResizer').hidden = !ui.workOpen;
   $('#workToggle').title = ui.workOpen ? 'Collapse' : 'Expand';
+  $('.work-title').title = ui.workOpen ? 'Collapse the working list' : 'Expand the working list';
   $('#workMapToggle').checked = ui.workMap;
   const m = gmap();
   const gs = ui.work.map(id => m.get(id)).filter(Boolean);
@@ -863,7 +876,7 @@ function renderList() {
   });
   syncCheckAll();
   $('#listFoot').innerHTML = `<span>Showing ${rows.length} of ${state.guests.length}</span>
-    <span>Click / ${MOD}click / Shift+click to select · drag rows onto a map table or the working list · hover a list + A selects / deselects all in it · W adds selection · X clears the working list · ${MOD}C ${MOD}X ${MOD}V · paste rows from Excel to import</span>`;
+    <span>Click / ${MOD}click / Shift+click to select · drag rows onto a map table or the working list · hover a list + A selects / deselects all in it · W adds selection · D deselects · X clears the working list · ${MOD}C ${MOD}X ${MOD}V · paste rows from Excel to import</span>`;
 }
 
 function renderSummary() {
@@ -927,6 +940,7 @@ function syncSelection(reveal) {
     const ck = tr.querySelector('.ck');
     if (ck) ck.checked = on;
   }
+  for (const li of $$('#tlGrid li[data-gid]')) li.classList.toggle('sel', ui.sel.has(li.dataset.gid));
   syncCheckAll();
   syncWorkCheck();
   renderActions();
@@ -1002,6 +1016,228 @@ function revealSelection(primary) {
   revealInList(tbody, ids, primary);
   revealInList($('#workTbody'), ids, primary);
   revealOnMap(ids, primary);
+}
+
+/* ---------- table lists (under the floor map) ----------
+   One card per table, showing its guests' names. The layout lives in state.listLayout so it is
+   saved, exported and undoable with the plan, and is edited in Design mode:
+     cards  : [{ id, tables: [tableId…], title }]  — order of the cards; a card may combine tables
+     hidden : [tableId…]                           — tables that get no list
+     layout : 'rows' = rows of lists like the floor plan (row sizes in `rows`, e.g. [2, 5, 5, 4])
+              'cols' = a fixed grid of `cols` columns (0 = as many as fit)
+     rows   : [n…] — how many lists go in each row (layout 'rows')
+     rowAlign : ['left' | 'center' | 'right'…] — alignment of each row (layout 'rows'; centre by default)
+     cols   : 0 = auto-fit, otherwise a fixed number of columns (layout 'cols')
+     sort   : 'seat' | 'name' | 'missing'          — order of names inside a list
+     fields : { org, id, time }                    — extra details next to each name
+   Tables in no card and not hidden get their own card at the end (so new tables just appear). */
+const TL_SORTS = { seat: 'Seat order', name: 'Name A–Z', missing: 'Not checked-in first' };
+function tlCfg() {
+  const L = state.listLayout || (state.listLayout = {});
+  if (!Array.isArray(L.cards)) L.cards = [];
+  if (!Array.isArray(L.hidden)) L.hidden = [];
+  if (!L.fields) L.fields = { org: true, id: false, time: false };
+  if (!(L.cols >= 0)) L.cols = 0;
+  if (!TL_SORTS[L.sort]) L.sort = 'seat';
+  if (L.layout !== 'rows' && L.layout !== 'cols') {          // default: follow the floor plan
+    L.layout = 'rows';
+    const rows = floorRows(sortedTables().map(t => ({ id: `l_${t.id}`, tables: [t.id], title: '' })));
+    if (!L.cards.length) L.cards = rows.flat();
+    L.rows = rows.map(r => r.length);
+  }
+  if (!Array.isArray(L.rows)) L.rows = [];
+  if (!Array.isArray(L.rowAlign)) L.rowAlign = [];
+  return L;
+}
+/* Group lists into rows the way their tables sit on the floor plan: tables within ~60 of each
+   other vertically share a row, left to right inside a row. */
+function floorRows(cards) {
+  const pos = c => itemById(c.tables[0]) || { x: 0, y: 0 }, rows = [];
+  for (const c of [...cards].sort((a, b) => pos(a).y - pos(b).y)) {
+    const row = rows[rows.length - 1];
+    if (row && pos(c).y - pos(row[0]).y < 60) row.push(c); else rows.push([c]);
+  }
+  return rows.map(r => r.sort((a, b) => pos(a).x - pos(b).x));
+}
+/* Split the lists into the rows they are drawn in. */
+function tlRowsOf(cards, L) {
+  const sizes = L.layout === 'rows' ? L.rows.filter(n => n > 0) : [];
+  const per = L.layout === 'cols' ? (L.cols || tlAutoCols()) : 0;
+  const out = [];
+  let i = 0, r = 0;
+  while (i < cards.length) {
+    const n = per || sizes[r++] || Math.max(...sizes, 1);
+    out.push(cards.slice(i, i + n)); i += n;
+  }
+  return out;
+}
+function tlAutoCols() {
+  const w = $('#tlGrid').clientWidth || 800, cw = tlCardW() + 10;
+  return Math.max(1, Math.floor((w - 24) / cw));
+}
+const tlCardW = () => { const F = tlCfg().fields; return 150 + (F.org ? 96 : 0) + (F.id ? 44 : 0) + (F.time ? 40 : 0); };
+const isTable = id => itemById(id)?.kind === 'table';
+function tlCards() {
+  const L = tlCfg(), placed = new Set(), out = [];
+  for (const c of L.cards) {
+    const ts = (c.tables || []).filter(t => isTable(t) && !placed.has(t));
+    ts.forEach(t => placed.add(t));
+    if (ts.length) out.push({ id: c.id, tables: ts, title: c.title || '' });
+  }
+  const hidden = new Set(L.hidden.filter(isTable));
+  for (const t of sortedTables()) if (!placed.has(t.id) && !hidden.has(t.id)) out.push({ id: `l_${t.id}`, tables: [t.id], title: '' });
+  return out;
+}
+/* Change the layout: the current cards are written out in full first, then fn edits them. */
+function editLayout(fn, msg) {
+  pushUndo();
+  const L = tlCfg();
+  L.cards = tlCards().map(c => ({ id: c.id, tables: [...c.tables], title: c.title }));
+  L.hidden = L.hidden.filter(isTable);
+  fn(L);
+  L.cards = L.cards.filter(c => c.tables.length);
+  afterChange();
+  if (msg) toast(msg, { undo: true });
+}
+function tlSortGuests(gs, sort) {
+  if (sort === 'name') return gs.slice().sort((a, b) => natCmp(a.name, b.name));
+  if (sort === 'missing') { const O = { pending: 0, absent: 1, standby: 2, arrived: 3 }; return gs.slice().sort((a, b) => O[a.status] - O[b.status] || natCmp(a.id, b.id)); }
+  return gs;      // seat order: the same order the seats go round the table on the map
+}
+const tlColor = (assigned, missing) => !assigned ? 'none' : !missing ? 'green' : missing < assigned / 2 ? 'blue' : 'red';
+
+function tlNamesHTML(s, L, ctx) {
+  const n = Math.max(s.seats, s.guests.length);
+  if (!n) return '<div class="tl-none">No seats</div>';
+  const F = L.fields, seatNo = L.sort === 'seat';
+  const gs = tlSortGuests(s.guests, L.sort);
+  // one row per seat (12 seats → 12 rows); rows past the seat count are over capacity
+  return `<ul class="tl-names">${Array.from({ length: n }, (_, i) => {
+    const g = gs[i], no = seatNo ? `<small class="tl-seat">${i + 1}</small>` : '';
+    if (!g) return `<li class="empty">${no}<i class="sdot"></i><span class="tl-nm">Empty</span></li>`;
+    ctx.order.push(g.id);
+    const over = i >= s.seats ? ' over' : '';
+    const cls = [`st-${g.status}`, ui.sel.has(g.id) ? 'sel' : '', ctx.cut?.has(g.id) ? 'cut' : '', ctx.matches && !ctx.matches.has(g.id) ? 'nomatch' : ''].join(' ');
+    const tip = `${g.name} · ${g.id}${g.org ? `\n${g.org}` : ''}\n${STATUS[g.status]}${g.status === 'arrived' && g.checkedInAt ? ` ${fmtTime(g.checkedInAt)}` : ''}${g.oic ? ` · OIC ${g.oic}` : ''}${g.remark ? `\nRemark: ${g.remark}` : ''}`;
+    return `<li data-gid="${esc(g.id)}" draggable="true" class="${cls}${over}" title="${esc(tip)}">${no}<i class="sdot"></i>` +
+      (F.id ? `<small class="tl-id">${hl(g.id)}</small>` : '') +
+      `<span class="tl-nm">${hl(g.name)}</span>${g.remark ? '<i class="rm"></i>' : ''}` +
+      (F.org && g.org ? `<small class="tl-org">${hl(g.org)}</small>` : '') +
+      (F.time && g.status === 'arrived' ? `<small class="tl-time">${fmtTime(g.checkedInAt)}</small>` : '') + '</li>';
+  }).join('')}</ul>`;
+}
+function tlCardHTML(c, L, ctx, design) {
+  const ss = c.tables.map(t => stats.get(t)), multi = c.tables.length > 1;
+  const sum = k => ss.reduce((n, s) => n + s[k], 0);
+  const assigned = sum('assigned'), color = tlColor(assigned, sum('missing')), over = sum('over');
+  const labels = c.tables.map(tableLabel).join(' + ');
+  const fids = focusIds();
+  const cls = ['tl-card', `c-${color}`];
+  if (c.tables.some(t => fids.includes(t))) cls.push('focus');
+  if (ctx.matches && !ss.some(s => s.guests.some(g => ctx.matches.has(g.id)))) cls.push('dim');
+  let h = `<section class="${cls.join(' ')}" data-card="${esc(c.id)}"${multi ? '' : ` data-tl-table="${c.tables[0]}"`}>
+    <header class="tl-ch" data-tl-focus="${c.tables.join(' ')}" title="${design ? 'Click to select on the map' : 'Click = focus on the map · Shift/⌘-click = add · double-click = select its guests'}">`;
+  if (design) {
+    const others = sortedTables().filter(t => !c.tables.includes(t.id));
+    h += `<span class="tl-grip" draggable="true" title="Drag to reorder">⠿</span>
+      <input class="tl-title" data-tltitle="${esc(c.id)}" value="${esc(c.title)}" placeholder="${esc(labels)}" title="List title (leave blank to use the table names)">
+      <span class="tl-cnt">${sum('seats')}<small> seats</small></span>
+      <select class="tl-add" data-tladd="${esc(c.id)}" title="Add another table to this list"><option value="">+</option>${others.map(t => `<option value="${t.id}">Add ${esc(t.label)}</option>`).join('')}</select>
+      <button class="tl-x" data-tlhide="${esc(c.id)}" title="Hide this list">×</button>`;
+  } else {
+    h += `<span class="dot c-${color}"></span><b>${esc(c.title || labels)}</b>${over ? `<span class="tl-over">+${over}</span>` : ''}`;   // the numbered seat rows show the counts
+  }
+  h += '</header>';
+  c.tables.forEach((t, i) => {
+    const s = ss[i];
+    if (multi) h += `<div class="tl-sub" data-tl-table="${t}" data-tl-focus="${t}"><span class="dot c-${s.color}"></span>${esc(tableLabel(t))}${design ? `<span class="n">${s.seats} seats</span>` : ''}${design ? `<button class="tl-x" data-tlsplit="${esc(c.id)}|${t}" title="Move to its own list">×</button>` : ''}</div>`;
+    h += tlNamesHTML(s, L, ctx);
+  });
+  return h + '</section>';
+}
+function renderTableLists() {
+  const panel = $('#tlPanel'), L = tlCfg(), design = ui.mode === 'design';
+  panel.classList.toggle('collapsed', !ui.tlOpen);
+  panel.classList.toggle('design', design);
+  $('#mapPane').style.setProperty('--tlH', ui.tlH + 'px');
+  $('#tlResizer').hidden = !ui.tlOpen;
+  const cards = tlCards();
+  const ss = cards.flatMap(c => c.tables.map(t => stats.get(t)));
+  const arrived = ss.reduce((n, s) => n + s.arrived, 0), assigned = ss.reduce((n, s) => n + s.assigned, 0);
+  $('#tlHead').innerHTML = `<button class="tl-toggle" data-tl="toggle" title="${ui.tlOpen ? 'Collapse' : 'Expand'}">▾</button><b>Table lists</b><i class="tl-n">${cards.length}</i>
+    <span class="tl-sum">${arrived}/${assigned} checked-in</span><span class="grow"></span>
+    <span class="tl-zoomer"><button data-tl="zout" title="Zoom out">−</button><span id="tlZoom">${Math.round(ui.tlView.k * 100)}%</span><button data-tl="zin" title="Zoom in">+</button><button data-tl="fit" title="Fit all lists">Fit</button></span>` +
+    (design ? `<span class="tl-tip">Drag ⠿ to reorder · + combines tables · × hides</span>` : '');
+
+  const D = $('#tlDesign');
+  D.hidden = !design;
+  if (design && !D.contains(document.activeElement)) {
+    const hidden = L.hidden.filter(isTable).sort((a, b) => natCmp(tableLabel(a), tableLabel(b)));
+    const chk = (k, label) => `<label class="chk"><input type="checkbox" data-tlfield="${k}"${L.fields[k] ? ' checked' : ''}>${label}</label>`;
+    const lay = L.layout === 'rows' ? 'rows' : String(L.cols);
+    D.innerHTML = `<label><b>Layout</b><select data-tlset="layout"><option value="rows"${lay === 'rows' ? ' selected' : ''}>Rows like the floor plan</option><option value="0"${lay === '0' ? ' selected' : ''}>Columns: auto</option>${[1, 2, 3, 4, 5, 6, 8].map(n => `<option value="${n}"${lay === String(n) ? ' selected' : ''}>${n} columns</option>`).join('')}</select></label>
+      ${L.layout === 'rows' ? `<label title="How many lists in each row, top to bottom (e.g. 2/5/5/4)"><b>Rows</b><input class="tl-rows" data-tlrows value="${esc(L.rows.join('/'))}" placeholder="2/5/5/4" spellcheck="false"></label><button class="btn sm" data-tl="floorrows" title="Set the order and row sizes from where the tables sit on the floor plan">From floor plan</button>` : ''}
+      <label><b>Names</b><select data-tlset="sort">${Object.entries(TL_SORTS).map(([k, v]) => `<option value="${k}"${L.sort === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
+      <span class="grp"><b>Show</b>${chk('org', 'Organization')}${chk('id', 'ID')}${chk('time', 'Check-in time')}</span>
+      <span class="grp"><b>Arrange</b><button class="btn sm" data-tl="bylabel" title="Order the lists by table name">By name</button><button class="btn sm" data-tl="bypos" title="Order the lists row by row as the tables sit on the floor plan">By floor position</button><button class="btn sm" data-tl="reset" title="One list per table, by name, nothing hidden">Reset</button></span>
+      ${hidden.length ? `<span class="tl-hidden"><b>Hidden</b>${hidden.map(t => `<button data-tlunhide="${t}" title="Show this list again">+ ${esc(tableLabel(t))}</button>`).join('')}</span>` : ''}`;
+  }
+  const grid = $('#tlGrid');
+  grid.style.setProperty('--cardW', tlCardW() + 'px');
+  if (!ui.tlOpen) return;
+  const ctx = {
+    order: [],
+    matches: ui.terms.length ? new Set(state.guests.filter(g => matchGuest(g, ui.terms)).map(g => g.id)) : null,
+    cut: ui.clip?.mode === 'cut' ? new Set(ui.clip.ids) : null,
+  };
+  const byRows = L.layout === 'rows', ALIGN = { left: 'Align this row left', center: 'Centre this row', right: 'Align this row right' };
+  const rowHTML = (r, i) => {
+    const al = byRows ? (ALIGN[L.rowAlign[i]] ? L.rowAlign[i] : 'center') : 'left';
+    const ctl = design && byRows ? `<span class="tl-align" title="Row ${i + 1} alignment">${Object.entries(ALIGN).map(([k, t]) =>
+      `<button data-tlalign="${i}|${k}" class="${k === al ? 'on' : ''}" title="${t}">${{ left: '⇤', center: '↔', right: '⇥' }[k]}</button>`).join('')}</span>` : '';
+    return `<div class="tl-row al-${al}">${ctl}${r.map(c => tlCardHTML(c, L, ctx, design)).join('')}</div>`;
+  };
+  grid.innerHTML = cards.length
+    ? `<div class="tl-board${design && byRows ? ' aligning' : ''}" id="tlBoard">${tlRowsOf(cards, L).map(rowHTML).join('')}</div>`
+    : `<div class="tl-empty-all">${tables().length ? 'All lists are hidden — switch to Design and show them again.' : 'No tables yet — add tables to the floor plan in Design.'}</div>`;
+  ui.tlOrder = ctx.order;
+  if (!ui.tlView.set) tlFit(true); else applyTlView();
+}
+
+/* The table lists are a canvas like the map: drag empty space to pan, wheel to scroll,
+   ⌘/Ctrl + wheel (or pinch) to zoom, − / + / Fit in the header. */
+function applyTlView() {
+  const b = $('#tlBoard'), v = ui.tlView;
+  if (b) b.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.k})`;
+  const z = $('#tlZoom');
+  if (z) z.textContent = Math.round(v.k * 100) + '%';
+}
+function tlFit(first) {
+  const b = $('#tlBoard'), g = $('#tlGrid');
+  if (!b || !g.clientWidth) return;
+  const bw = b.offsetWidth, bh = b.offsetHeight, gw = g.clientWidth - 24, gh = g.clientHeight - 24;
+  // first view: fit the width (not too small to read); Fit button: everything
+  const k = first ? clamp(gw / bw, 0.7, 1) : clamp(Math.min(gw / bw, gh / bh), 0.12, 1);
+  ui.tlView = { set: true, k, x: Math.max(12, (g.clientWidth - bw * k) / 2), y: 12 };
+  applyTlView();
+}
+function tlZoomAt(cx, cy, f) {
+  const g = $('#tlGrid').getBoundingClientRect(), v = ui.tlView;
+  const k = clamp(v.k * f, 0.12, 2.5), px = cx - g.left, py = cy - g.top;
+  v.x = px - (px - v.x) * (k / v.k); v.y = py - (py - v.y) * (k / v.k); v.k = k;
+  applyTlView();
+}
+let tlDropEl = null;
+function tlMarkDrop(el, cls = 'drop') {
+  if (tlDropEl && (tlDropEl !== el || !tlDropEl.classList.contains(cls))) tlDropEl.classList.remove('drop', 'drop-before', 'drop-after');
+  tlDropEl = el || null;
+  if (el) el.classList.add(cls);
+}
+/* After the map area changes size: keep a deliberate zoom (same centre), otherwise refit. */
+function mapAreaResized(before, keepZoom) {
+  const after = svg.getBoundingClientRect();
+  if (keepZoom) { ui.view.x += (after.width - before.width) / 2; ui.view.y += (after.height - before.height) / 2; applyView(); }
+  else fit();
 }
 
 /* ---------- working list actions ---------- */
@@ -1536,7 +1772,9 @@ window.addEventListener('pointermove', e => {
       if (!ui.sel.size) break;
       const ghost = $('#ghost');
       const el = document.elementFromPoint(e.clientX, e.clientY);
-      const tid = el?.closest?.('[data-table]')?.dataset.table || null;
+      const tlEl = el?.closest?.('#tlGrid [data-tl-table]');
+      const tid = el?.closest?.('[data-table]')?.dataset.table || tlEl?.dataset.tlTable || null;
+      tlMarkDrop(tlEl);
       if (tid !== ui.dropTarget) { ui.dropTarget = tid; renderMapSoon(); }
       drag.toWork = !!el?.closest?.('#workPanel');
       workPanel.classList.toggle('drop', drag.toWork);
@@ -1581,6 +1819,7 @@ window.addEventListener('pointerup', () => {
       break;
     case 'guests': {
       $('#ghost').hidden = true;
+      tlMarkDrop(null);
       const tid = ui.dropTarget;
       ui.dropTarget = null;
       workPanel.classList.remove('drop');
@@ -1876,7 +2115,8 @@ for (const wrap of [$('#listWrap'), $('#workWrap')]) wrap.addEventListener('clic
   if (ui.sel.size) { ui.sel.clear(); ui.anchor = null; syncSelection(); }
 });
 $('#workToggle').addEventListener('click', () => { ui.workOpen = !ui.workOpen; savePrefs(); renderWork(); });
-$('.work-head').addEventListener('dblclick', e => { if (!e.target.closest('button, input, label')) $('#workToggle').click(); });
+$('.work-head').addEventListener('click', e => { if (e.target.closest('[data-worktoggle]')) $('#workToggle').click(); });   // the title toggles too
+$('.work-head').addEventListener('dblclick', e => { if (!e.target.closest('button, input, label, [data-worktoggle]')) $('#workToggle').click(); });
 const workSelShown = () => ui.workVisibleIds.filter(id => ui.sel.has(id));
 $('#workRemove').addEventListener('click', () => removeFromWork(workSelShown()));
 $('#workFilterBtn').addEventListener('click', () => {
@@ -1942,6 +2182,7 @@ search.addEventListener('input', () => {
   markSearchBox(search, q);
   renderList();
   renderWork();
+  renderTableLists();
   renderMapSoon();
 });
 search.addEventListener('keydown', e => {
@@ -1960,13 +2201,20 @@ search.addEventListener('keydown', e => {
 $('#filterChips').addEventListener('click', e => {
   const b = e.target.closest('[data-filter]');
   if (!b) return;
-  const f = b.dataset.filter, STATUS_CHIPS = ['arrived', 'pending', 'absent'];
-  if ((e.shiftKey || e.metaKey || e.ctrlKey) && STATUS_CHIPS.includes(f)) {
-    // Shift/⌘-click a status chip: add it to / take it out of the chosen statuses
-    const cur = ui.filter === 'multi' ? ui.fStatuses : STATUS_CHIPS.includes(ui.filter) ? [ui.filter] : [];
-    const next = STATUS_CHIPS.filter(s => s === f ? !cur.includes(s) : cur.includes(s));
-    ui.filter = next.length > 1 ? 'multi' : next[0] || 'all';
-    ui.fStatuses = next.length > 1 ? next : [];
+  const f = b.dataset.filter;
+  if ((e.shiftKey || e.metaKey || e.ctrlKey) && LIST_CHIPS.includes(f)) {
+    // Shift/⌘-click a status chip: add it to / take it out of the chosen chips
+    // from All it strikes a chip out (All − Checked-in − Standby pool); otherwise it adds one
+    const toggle = cur => LIST_CHIPS.filter(k => k === f ? !cur.includes(k) : cur.includes(k));
+    if (ui.filter === 'all' || ui.filter === 'minus') {
+      const next = toggle(ui.filter === 'minus' ? ui.fStatuses : []);
+      ui.filter = !next.length || next.length === LIST_CHIPS.length ? 'all' : 'minus';
+      ui.fStatuses = ui.filter === 'minus' ? next : [];
+    } else {
+      const next = toggle(ui.filter === 'multi' ? ui.fStatuses : LIST_CHIPS.includes(ui.filter) ? [ui.filter] : []);
+      ui.filter = !next.length || next.length === LIST_CHIPS.length ? 'all' : next.length === 1 ? next[0] : 'multi';
+      ui.fStatuses = ui.filter === 'multi' ? next : [];
+    }
   } else { ui.filter = f; ui.fStatuses = []; }
   if (ui.filter === 'standby' && ui.focusTable) ui.focusTable = null;
   filtersChanged();
@@ -1974,9 +2222,6 @@ $('#filterChips').addEventListener('click', e => {
 $('#groupChips').addEventListener('click', e => {
   const b = e.target.closest('[data-group]');
   if (b) { ui.group = b.dataset.group; filtersChanged(); }
-});
-$('#groupChips').addEventListener('change', e => {
-  if (e.target.id === 'incSeated') { ui.includeSeated = e.target.checked; filtersChanged(); }
 });
 $('#tableFilter').addEventListener('change', e => setFocus(e.target.value || null));
 $('#orgFilter').addEventListener('change', e => { ui.org = e.target.value; filtersChanged(); });
@@ -2011,6 +2256,212 @@ $('#guestsView').addEventListener('mouseover', e => {
 $('#guestsView').addEventListener('mouseleave', () => { ui.hoverList = null; });
 // clicking anywhere in the guest-list side sets the paste / ⌘A / Delete context
 $('#guestsView').addEventListener('pointerdown', e => setCtx($('#workPanel').contains(e.target) ? 'work' : 'main'), true);
+
+/* table lists */
+const tlPanel = $('#tlPanel'), TL_CARD = 'application/x-tl-card';
+function toggleTableLists() {
+  const before = svg.getBoundingClientRect(), keep = atZoomStep();
+  ui.tlOpen = !ui.tlOpen; savePrefs(); renderTableLists();
+  mapAreaResized(before, keep);
+}
+bindResizeHandle($('#tlResizer'), 'row-resize', () => {
+  const pane = $('#mapPane').getBoundingClientRect(), keep = atZoomStep();
+  return ev => {
+    const before = svg.getBoundingClientRect();
+    ui.tlH = Math.round(clamp(pane.bottom - ev.clientY - 3, 110, pane.height - 160));
+    $('#mapPane').style.setProperty('--tlH', ui.tlH + 'px');
+    mapAreaResized(before, keep);
+  };
+});
+function tlFocus(ids, e) {
+  if (ui.mode === 'design') { ui.selItem = ids[0]; ui.focusTable = ids[0]; ui.focusMore = ids.slice(1); filtersChanged(); return; }
+  if (e.shiftKey || e.metaKey || e.ctrlKey) { ids.forEach(id => toggleFocus(id)); return; }
+  ui.focusTable = ids[0]; ui.focusMore = ids.slice(1); filtersChanged();
+}
+tlPanel.addEventListener('pointerdown', () => setCtx('map'), true);
+tlPanel.addEventListener('click', e => {
+  const t = e.target, act = t.closest('[data-tl]')?.dataset.tl;
+  if (act === 'toggle') return toggleTableLists();
+  if (act === 'zin' || act === 'zout') { const r = $('#tlGrid').getBoundingClientRect(); return tlZoomAt(r.left + r.width / 2, r.top + r.height / 2, act === 'zin' ? 1.25 : 0.8); }
+  if (act === 'fit') return tlFit();
+  if (act === 'floorrows') return editLayout(L => { const rows = floorRows(L.cards); L.cards = rows.flat(); L.rows = rows.map(r => r.length); L.layout = 'rows'; }, 'Lists arranged like the floor plan');
+  if (act === 'reset') return editLayout(L => { L.cards = []; L.hidden = []; }, 'Lists reset: one per table');
+  if (act === 'bylabel') return editLayout(L => L.cards.sort((a, b) => natCmp(tableLabel(a.tables[0]), tableLabel(b.tables[0]))));
+  if (act === 'bypos') return editLayout(L => {      // row by row (tables within ~60 of each other vertically share a row), left to right
+    const pos = c => itemById(c.tables[0]), rows = [];
+    for (const c of [...L.cards].sort((a, b) => pos(a).y - pos(b).y)) {
+      const row = rows[rows.length - 1];
+      if (row && pos(c).y - pos(row[0]).y < 60) row.push(c); else rows.push([c]);
+    }
+    L.cards = rows.flatMap(r => r.sort((a, b) => pos(a).x - pos(b).x));
+    if (L.layout === 'rows') L.rows = rows.map(r => r.length);
+  });
+  const align = t.closest('[data-tlalign]')?.dataset.tlalign;
+  if (align) {
+    const [i, v] = align.split('|');
+    return editLayout(L => { for (let j = 0; j <= +i; j++) L.rowAlign[j] ||= 'center'; L.rowAlign[+i] = v; });
+  }
+  const hide = t.closest('[data-tlhide]')?.dataset.tlhide;
+  if (hide) return editLayout(L => {
+    const c = L.cards.find(x => x.id === hide);
+    if (c) { L.hidden.push(...c.tables); c.tables = []; }
+  }, 'List hidden — show it again under Hidden');
+  const unhide = t.closest('[data-tlunhide]')?.dataset.tlunhide;
+  if (unhide) return editLayout(L => { L.hidden = L.hidden.filter(x => x !== unhide); L.cards.push({ id: uid('l'), tables: [unhide], title: '' }); });
+  const split = t.closest('[data-tlsplit]')?.dataset.tlsplit;
+  if (split) {
+    const [cid, tid] = split.split('|');
+    return editLayout(L => {
+      const i = L.cards.findIndex(x => x.id === cid);
+      if (i < 0) return;
+      L.cards[i].tables = L.cards[i].tables.filter(x => x !== tid);
+      L.cards.splice(i + 1, 0, { id: uid('l'), tables: [tid], title: '' });
+    });
+  }
+  const li = t.closest('li[data-gid]');
+  if (li) { clickGuest(li.dataset.gid, e, false, ui.tlOrder); return; }
+  const head = t.closest('[data-tl-focus]');
+  if (head && !t.closest('input, select, button, .tl-grip')) tlFocus(head.dataset.tlFocus.split(' '), e);
+});
+tlPanel.addEventListener('dblclick', e => {
+  const li = e.target.closest('li[data-gid]');
+  if (li) return openGuestDialog(li.dataset.gid);
+  const head = e.target.closest('[data-tl-focus]');
+  if (head && ui.mode === 'live' && !e.target.closest('input, select, button')) selectTableGuests(head.dataset.tlFocus.split(' '), e.shiftKey || e.metaKey || e.ctrlKey);
+});
+tlPanel.addEventListener('change', e => {
+  const t = e.target, d = t.dataset;
+  if (d.tlset === 'layout') return editLayout(L => {
+    if (t.value === 'rows') { L.layout = 'rows'; if (!L.rows.length) L.rows = floorRows(L.cards).map(r => r.length); }
+    else { L.layout = 'cols'; L.cols = +t.value; }
+  });
+  if (d.tlrows !== undefined) {
+    const rows = t.value.split(/[^0-9]+/).map(Number).filter(n => n > 0);
+    if (!rows.length) { toast('Type the number of lists per row, e.g. 2/5/5/4', { warn: true }); return renderTableLists(); }
+    return editLayout(L => { L.rows = rows; });
+  }
+  if (d.tlset) return editLayout(L => { L[d.tlset] = d.tlset === 'cols' ? +t.value : t.value; });
+  if (d.tlfield) return editLayout(L => { L.fields = { ...L.fields, [d.tlfield]: t.checked }; });
+  if (d.tladd && t.value) {
+    const tid = t.value;
+    return editLayout(L => {
+      for (const c of L.cards) c.tables = c.tables.filter(x => x !== tid);
+      L.hidden = L.hidden.filter(x => x !== tid);
+      L.cards.find(c => c.id === d.tladd)?.tables.push(tid);
+    }, `${tableLabel(tid)} added to the list`);
+  }
+  if (d.tltitle !== undefined) return editLayout(L => { const c = L.cards.find(x => x.id === d.tltitle); if (c) c.title = t.value.trim(); });
+});
+tlPanel.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('.tl-title, .tl-rows')) e.target.blur(); });
+/* canvas: pan by dragging empty space (or with the middle button / Space held), wheel pans, ⌘/Ctrl + wheel zooms */
+const tlGridEl = $('#tlGrid');
+tlGridEl.addEventListener('pointerdown', e => {
+  const onItem = e.target.closest('li[data-gid], .tl-ch, .tl-sub, input, select, button, .tl-grip');
+  if (!(e.button === 1 || spaceDown || (e.button === 0 && !onItem))) return;
+  e.preventDefault();
+  getSelection()?.removeAllRanges();
+  const v = ui.tlView, sx = e.clientX, sy = e.clientY, ox = v.x, oy = v.y;
+  tlGridEl.classList.add('panning');
+  const move = ev => { if (!(ev.buttons & 5)) return end(); v.x = ox + ev.clientX - sx; v.y = oy + ev.clientY - sy; v.set = true; applyTlView(); };
+  const end = () => { tlGridEl.classList.remove('panning'); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); window.removeEventListener('blur', end); };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', end);
+  window.addEventListener('blur', end);
+});
+tlGridEl.addEventListener('wheel', e => {
+  e.preventDefault();
+  if (e.ctrlKey || e.metaKey) tlZoomAt(e.clientX, e.clientY, Math.exp(-clamp(e.deltaY, -50, 50) * 0.01));
+  else { ui.tlView.x -= e.deltaX; ui.tlView.y -= e.deltaY; applyTlView(); }
+  ui.tlView.set = true;
+}, { passive: false });
+tlGridEl.addEventListener('scroll', () => { tlGridEl.scrollTop = 0; tlGridEl.scrollLeft = 0; });   // the canvas moves, never the box
+tlPanel.addEventListener('dragstart', e => {
+  const grip = e.target.closest?.('.tl-grip');
+  if (grip) {
+    const card = grip.closest('.tl-card');
+    e.dataTransfer.setData(TL_CARD, card.dataset.card);
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setDragImage(card, 20, 16);
+    requestAnimationFrame(() => card.classList.add('dragging'));
+    return;
+  }
+  const li = e.target.closest?.('li[data-gid]');
+  if (!li) return;
+  const id = li.dataset.gid;
+  if (!ui.sel.has(id)) { ui.sel = new Set([id]); ui.anchor = id; syncSelection(); }
+  e.dataTransfer.setData(DND, JSON.stringify([...ui.sel]));
+  e.dataTransfer.setData('text/plain', toTSV([...ui.sel]));
+  e.dataTransfer.effectAllowed = 'copyMove';
+  const img = $('#dragImg');
+  img.textContent = `${plural(ui.sel.size, 'guest')} — drop on a table list, a map table, the working list or the trash (unassign)`;
+  showTlTrash(true);
+  e.dataTransfer.setDragImage(img, 12, 12);
+});
+tlPanel.addEventListener('dragend', () => { tlMarkDrop(null); showTlTrash(false); $$('.tl-card.dragging').forEach(c => c.classList.remove('dragging')); });
+/* Trash at the top right of the lists: dropping guests on it takes them off their table. */
+const tlTrash = $('#tlTrash');
+function showTlTrash(on) {
+  if (on) tlTrash.style.top = ($('#tlGrid').offsetTop + 10) + 'px';
+  tlTrash.hidden = !on;
+  tlTrash.classList.remove('over');
+}
+document.addEventListener('drop', () => showTlTrash(false), true);   // the dragged row may be redrawn before its dragend
+tlTrash.addEventListener('dragover', e => {
+  if (!e.dataTransfer.types.includes(DND)) return;
+  e.preventDefault(); e.stopPropagation();
+  e.dataTransfer.dropEffect = 'move';
+  tlMarkDrop(null);
+  tlTrash.classList.add('over');
+});
+tlTrash.addEventListener('dragleave', e => { if (!tlTrash.contains(e.relatedTarget)) tlTrash.classList.remove('over'); });
+tlTrash.addEventListener('drop', e => {
+  e.preventDefault(); e.stopPropagation();
+  let ids = [];
+  try { ids = JSON.parse(e.dataTransfer.getData(DND) || '[]'); } catch { /* ignore */ }
+  showTlTrash(false);
+  ids = ids.filter(id => guestById(id)?.table);
+  if (!ids.length) return toast('Those guests have no table');
+  moveGuests(ids, null);
+});
+tlPanel.addEventListener('dragover', e => {
+  const types = e.dataTransfer.types;
+  if (types.includes(TL_CARD)) {
+    const card = e.target.closest('.tl-card');
+    if (!card) return tlMarkDrop(null);
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const r = card.getBoundingClientRect();
+    tlMarkDrop(card, e.clientX < r.left + r.width / 2 ? 'drop-before' : 'drop-after');
+  } else if (types.includes(DND)) {
+    const el = e.target.closest('[data-tl-table]');
+    tlMarkDrop(el);
+    if (!el) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+  }
+});
+tlPanel.addEventListener('dragleave', e => { if (!tlPanel.contains(e.relatedTarget)) tlMarkDrop(null); });
+tlPanel.addEventListener('drop', e => {
+  const el = tlDropEl;
+  tlMarkDrop(null);
+  if (!el) return;
+  e.preventDefault();
+  const from = e.dataTransfer.getData(TL_CARD);
+  if (from) {
+    const to = el.dataset.card, after = el.classList.contains('drop-after') || e.clientX >= el.getBoundingClientRect().left + el.offsetWidth / 2;
+    if (from === to) return;
+    return editLayout(L => {
+      const i = L.cards.findIndex(c => c.id === from);
+      if (i < 0) return;
+      const [c] = L.cards.splice(i, 1);
+      const j = L.cards.findIndex(x => x.id === to);
+      L.cards.splice(j < 0 ? L.cards.length : j + (after ? 1 : 0), 0, c);
+    });
+  }
+  let ids = [];
+  try { ids = JSON.parse(e.dataTransfer.getData(DND) || '[]'); } catch { /* ignore */ }
+  if (ids.length && el.dataset.tlTable) moveGuests(ids, el.dataset.tlTable);
+});
 
 /* =====================================================================
    EVENTS — global
@@ -2062,6 +2513,11 @@ document.addEventListener('keydown', e => {
   }
   if (k.toLowerCase() === 'w' && ui.sel.size) { e.shiftKey ? removeFromWork([...ui.sel]) : addToWork([...ui.sel], 'selected'); return; }
   if (k.toLowerCase() === 'w' && workTableTarget()) { tableToWork(workTableTarget(), e.shiftKey); return; }   // nothing selected: the chosen table
+  if (k.toLowerCase() === 'd' && !mod && !e.altKey) {     // D = deselect everything (guests, and the shape in Design)
+    if (ui.sel.size) { ui.sel.clear(); ui.anchor = null; setCursor(null); syncSelection(); }
+    if (ui.selItem) { ui.selItem = null; render(); }
+    return;
+  }
   if (k.toLowerCase() === 'x' && !mod && !e.altKey && ui.tab === 'guests') {   // X = clear the working list (Undo in the toast)
     if (ui.work.length) $('#workClear').click(); else toast('Working list is already empty');
     return;
