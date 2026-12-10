@@ -228,7 +228,7 @@ const ui = {
   // working list: a scratch list of guests for easy selection
   workSort: { key: null, dir: 1 },
   workF: { open: false, q: '', terms: [], status: 'all', table: '', org: 'all' }, workVisibleIds: [],
-  work: [], workOpen: prefs.workOpen ?? VIEW_DEFAULTS.workOpen, workH: prefs.workH || VIEW_DEFAULTS.workH, workW: prefs.workW || VIEW_DEFAULTS.workW, workMap: prefs.workMap ?? true,
+  work: [], workOpen: prefs.workOpen ?? VIEW_DEFAULTS.workOpen, workH: prefs.workH || VIEW_DEFAULTS.workH, workW: prefs.workW || VIEW_DEFAULTS.workW,
   listZoom: Math.min(1, prefs.listZoom || 1), workZoom: Math.min(1, prefs.workZoom || 1),   // guest list / working list zoom (100% at most)
   showTime: prefs.showTime ?? false,   // checked-in time in the guest lists (hidden by default)
   tlOpen: prefs.tlOpen ?? VIEW_DEFAULTS.tlOpen, tlH: prefs.tlH || defaultTlH(),   // table lists under the map
@@ -247,7 +247,7 @@ function save() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => { try { localStorage.setItem(STORE_KEY, snapshot()); } catch { /* quota */ } }, 150);
 }
-const savePrefs = () => localStorage.setItem(PREF_KEY, JSON.stringify({ mode: ui.mode, split: ui.split, workOpen: ui.workOpen, workH: ui.workH, workW: ui.workW, workMap: ui.workMap, showTime: ui.showTime, listZoom: ui.listZoom, workZoom: ui.workZoom, tipsShown: !ui.hintHidden, tlOpen: ui.tlOpen, tlH: ui.tlH }));
+const savePrefs = () => localStorage.setItem(PREF_KEY, JSON.stringify({ mode: ui.mode, split: ui.split, workOpen: ui.workOpen, workH: ui.workH, workW: ui.workW, showTime: ui.showTime, listZoom: ui.listZoom, workZoom: ui.workZoom, tipsShown: !ui.hintHidden, tlOpen: ui.tlOpen, tlH: ui.tlH }));
 const saveWork = () => localStorage.setItem(WORK_KEY, JSON.stringify(ui.work));
 
 /* Undo / redo steps are { state, sel }: a data change keeps the whole event (state) and the selection
@@ -605,7 +605,6 @@ function renderMap() {
   const terms = ui.terms;
   const matches = terms.length ? new Set(state.guests.filter(g => matchGuest(g, terms)).map(g => g.id)) : null;
   const cutSet = ui.clip?.mode === 'cut' ? new Set(ui.clip.ids) : null;
-  const workSet = ui.workMap && ui.work.length ? new Set(ui.work) : null;
   ui.dotPos = new Map();
   let h = '<rect class="bg" x="-50000" y="-50000" width="100000" height="100000"/>';
 
@@ -644,7 +643,6 @@ function renderMap() {
       const g = s.guests[i];
       if (!g) { h += `<circle class="seat empty" cx="${x}" cy="${y}" r="5.5"/>`; return; }
       ui.dotPos.set(g.id, [x, y]);
-      if (workSet?.has(g.id)) h += `<circle class="workring" cx="${x}" cy="${y}" r="11"/>`;
       const c = ['seat', `st-${g.status}`];
       if (g.type === 'standby') c.push('sb');
       if (i >= t.seats) c.push('over');
@@ -991,7 +989,6 @@ function renderWork() {
   $('#workResizer').hidden = !ui.workOpen;
   $('#workToggle').title = ui.workOpen ? 'Collapse' : 'Expand';
   $('.work-title').title = ui.workOpen ? 'Collapse the working list' : 'Expand the working list';
-  $('#workMapToggle').checked = ui.workMap;
   const m = gmap();
   const gs = ui.work.map(id => m.get(id)).filter(g => g && !listHidden(g));
   let shown = gs.filter(workMatches);
@@ -2484,7 +2481,6 @@ $('#workClear').addEventListener('click', () => {
   ui.work = []; saveWork(); render();
   toast(`Cleared working list (${plural(n, 'guest')})`, { action: ['Undo', restore] });
 });
-$('#workMapToggle').addEventListener('change', e => { ui.workMap = e.target.checked; savePrefs(); renderMapSoon(); });
 const applyShowTime = () => { $('#showTimeToggle').checked = ui.showTime; $('#guestsView').classList.toggle('show-time', ui.showTime); };
 $('#showTimeToggle').addEventListener('change', e => { ui.showTime = e.target.checked; savePrefs(); applyShowTime(); });
 applyShowTime();
