@@ -375,7 +375,8 @@ function renderToolbar() {
   $('#mapHint').hidden = ui.hintHidden;
   $('#mapHint').innerHTML = `<span>${esc(hintText())}</span><button class="hint-x" data-hint="hide" title="Hide tips (? at the top, next to Design | Live, shows them again)">×</button>`;
   $('#hintToggle').classList.toggle('on', !ui.hintHidden);
-  $('#hintToggle').title = ui.hintHidden ? 'Show map tips' : 'Hide map tips';
+  $('#hintToggle').title = ui.hintHidden ? 'Show tips' : 'Hide tips';
+  document.body.classList.toggle('tips-off', ui.hintHidden);     // also hides the guest list's shortcut tips
   $('#split').style.setProperty('--split', ui.split + '%');
 }
 
@@ -934,7 +935,7 @@ function renderList() {
   });
   syncCheckAll();
   $('#listFoot').innerHTML = `<span>Showing ${rows.length} of ${state.guests.length}</span>
-    <span>Click / ${MOD}click / Shift+click to select · drag rows onto a map table or the working list · hover a list + A selects / deselects all in it · W adds selection · D deselects · X clears the working list · ${MOD}C ${MOD}X ${MOD}V · paste rows from Excel to import</span>`;
+    <span class="list-tip">Click / ${MOD}click / Shift+click to select · drag rows onto a map table or the working list · hover a list + A selects / deselects all in it · W adds selection · D deselects · X clears the working list · ${MOD}C ${MOD}X ${MOD}V · paste rows from Excel to import</span>`;
 }
 
 function renderSummary() {

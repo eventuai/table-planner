@@ -445,6 +445,7 @@ body.resizing, body.resizing * { user-select: none !important; cursor: var(--res
 /* map tips: can be hidden */
 .map-hint { display: flex; align-items: flex-start; gap: 6px; }
 .map-hint[hidden] { display: none; }
+.tips-off .list-tip { display: none; }
 .map-hint .hint-x { pointer-events: auto; border: 0; background: none; color: var(--muted); font-size: 15px; line-height: 1; padding: 0 2px; cursor: pointer; flex: none; }
 .map-hint .hint-x:hover { color: var(--text, #101828); }
 .hint-btn { font-weight: 700; color: var(--muted); }
