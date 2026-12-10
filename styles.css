@@ -244,6 +244,7 @@ td.c-name { max-width: 1px; overflow: hidden; text-overflow: ellipsis; font-weig
 mark { background: #fef08a; color: inherit; border-radius: 2px; padding: 0 1px; }
 .tag { display: inline-block; font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 10px; margin-left: 6px; vertical-align: 1px; }
 .tag.sb { background: #f3e8ff; color: #7e22ce; }
+.tag.rsv { background: #ccfbf1; color: #115e59; }   /* pending, but the dinner seat is reserved */
 .tsel { width: 100%; height: 28px; border: 1px solid transparent; background: transparent; border-radius: 6px; padding: 0 4px; text-overflow: ellipsis; }
 .tsel:hover, .tsel:focus { border-color: var(--line-2); background: #fff; }
 .tsel.none { color: var(--muted); font-style: italic; }
@@ -445,12 +446,6 @@ body.resizing, body.resizing * { user-select: none !important; cursor: var(--res
 .seat.st-standby { fill: #faf5ff; stroke: var(--purple); stroke-width: 2.4; }
 
 /* States worked out from the check-in system's facts (see deriveStatus) */
-.ssel.st-nodinner { background: #fff; color: #166534; box-shadow: inset 0 0 0 1.5px var(--green); }
-.ssel.st-waiting { background: var(--blue-bg); color: #1e40af; }
-.ssel.st-reserved { background: #ccfbf1; color: #115e59; }
-.seat.st-nodinner { fill: #fff; stroke: var(--green); stroke-width: 2; stroke-dasharray: 3 2; }   /* checked in, leaving: the seat can be given away */
-.seat.st-waiting { fill: var(--blue-bg); stroke: var(--blue); }
-.seat.st-reserved { fill: #ccfbf1; stroke: #0d9488; stroke-width: 2.4; }                          /* held without a check-in */
 
 /* map tips: can be hidden */
 .map-hint { display: flex; align-items: flex-start; gap: 6px; }
@@ -522,9 +517,6 @@ body.resizing, body.resizing * { user-select: none !important; cursor: var(--res
 .tl-names li.st-absent .sdot { background: #fecaca; border-color: var(--red); }
 .tl-names li.st-absent .tl-nm { color: #98a2b3; text-decoration: line-through; }
 .tl-names li.st-standby .sdot { background: #faf5ff; border-color: var(--purple); border-width: 2px; }
-.tl-names li.st-nodinner .sdot { background: #fff; border-color: var(--green); border-style: dashed; }
-.tl-names li.st-waiting .sdot { background: var(--blue-bg); border-color: var(--blue); }
-.tl-names li.st-reserved .sdot { background: #ccfbf1; border-color: #0d9488; border-width: 2px; }
 .tl-nm { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tl-names .rm { width: 5px; height: 5px; border-radius: 50%; background: var(--amber); flex: none; margin-left: -1px; }
 .tl-rmchk { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: #475467; cursor: pointer; user-select: none; }
@@ -576,11 +568,25 @@ body.resizing, body.resizing * { user-select: none !important; cursor: var(--res
 .tl-names li.empty { color: #b8bfcb; font-style: italic; }
 .tl-names li.empty .sdot { background: transparent; border-color: #d0d5dd; border-style: dashed; }
 .tl-names li.over { box-shadow: inset 2px 0 0 var(--red); background: #fff5f5; }
+/* selected: the seat number turns bold, so a selected overflow guest stands out too
+   (and the selection colour shows on overflow rows, keeping their red edge) */
+.tl-names li.sel .tl-seat { font-weight: 800; color: var(--accent); }
+.tl-names li.sel.over { background: var(--accent-bg); box-shadow: inset 2px 0 0 var(--red); }
 /* same look as the map's zoom bar (.zoom) */
 .tl-zoomer { display: inline-flex; align-items: center; background: #fff; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; margin: -3px 0; }
 .tl-zoomer button { border: 0; background: none; height: 30px; min-width: 30px; padding: 0 8px; font-size: 14px; }
 .tl-zoomer button:hover { background: var(--gray-bg); }
 .tl-zoomer span { font-size: 11px; color: var(--muted); width: 40px; text-align: center; font-variant-numeric: tabular-nums; }
+/* guest list / working list zoom: the table is scaled, the scroll area keeps its size (so more rows fit) */
+.list-zoomer { margin: 0; }
+/* floats over the bottom-right corner of its list (above the horizontal scrollbar), taking no room */
+.lz-anchor { position: relative; height: 0; flex: none; z-index: 6; }
+.lz-anchor .list-zoomer { position: absolute; right: 18px; bottom: 16px; box-shadow: 0 2px 8px rgba(16,24,40,.12); opacity: .92; }
+.lz-anchor .list-zoomer:hover { opacity: 1; }
+.work.collapsed .lz-anchor { display: none; }
+.list-zoomer button { height: 26px; min-width: 26px; padding: 0 6px; }
+.list-zoomer .lz-pct { font-size: 11px; color: var(--muted); width: 44px; padding: 0; font-variant-numeric: tabular-nums; }
+.list-zoomer.zoomed .lz-pct { color: var(--accent); font-weight: 600; }
 .tl-design .tl-rows { width: 92px; height: 26px; border: 1px solid #c7d2fe; border-radius: 6px; padding: 0 6px; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 @media (max-width: 860px) { .tl-grid { height: 55vh; flex: none; } }
 
