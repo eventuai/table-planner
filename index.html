@@ -3,6 +3,25 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+/* Tablets show the page at 75%, like zooming a desktop browser out, so more of the map and lists fit:
+   the page is laid out on a wider canvas (screen width ÷ 0.75) and the browser scales it down to fit.
+   Coordinates stay in CSS pixels, so map clicks, drags and menus need no changes. A tablet is a touch
+   screen whose shorter side is 600px or more; phones and desktops stay at 100%. Redone on rotation. */
+(() => {
+  const SCALE = 0.75, meta = document.querySelector('meta[name="viewport"]');
+  const landscape = matchMedia('(orientation: landscape)');
+  const apply = () => {
+    const short = Math.min(screen.width, screen.height), long = Math.max(screen.width, screen.height);
+    if (!matchMedia('(pointer: coarse)').matches || short < 600) return meta.setAttribute('content', 'width=device-width, initial-scale=1');
+    // iOS keeps screen.width at the portrait width, Android swaps it: go by the orientation instead
+    const w = landscape.matches ? long : short;
+    meta.setAttribute('content', `width=${Math.round(w / SCALE)}, initial-scale=${SCALE}`);
+  };
+  apply();
+  landscape.addEventListener('change', apply);
+})();
+</script>
 <title>RSVP Table Planner</title>
 <link rel="stylesheet" href="styles.css">
 </head>
