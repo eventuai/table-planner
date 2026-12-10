@@ -229,7 +229,7 @@ const ui = {
   workSort: { key: null, dir: 1 },
   workF: { open: false, q: '', terms: [], status: 'all', table: '', org: 'all' }, workVisibleIds: [],
   work: [], workOpen: prefs.workOpen ?? VIEW_DEFAULTS.workOpen, workH: prefs.workH || VIEW_DEFAULTS.workH, workW: prefs.workW || VIEW_DEFAULTS.workW, workMap: prefs.workMap ?? true,
-  listZoom: prefs.listZoom || 1, workZoom: prefs.workZoom || 1,   // guest list / working list zoom
+  listZoom: Math.min(1, prefs.listZoom || 1), workZoom: Math.min(1, prefs.workZoom || 1),   // guest list / working list zoom (100% at most)
   showTime: prefs.showTime ?? false,   // checked-in time in the guest lists (hidden by default)
   tlOpen: prefs.tlOpen ?? VIEW_DEFAULTS.tlOpen, tlH: prefs.tlH || defaultTlH(),   // table lists under the map
   tlView: { set: false, x: 12, y: 12, k: 1 },              // pan / zoom of the table lists canvas
@@ -1168,7 +1168,7 @@ function revealInList(tb, ids, primary) {
 /* ---------- guest list / working list zoom ----------
    − / + step through LIST_ZOOMS, the % button resets to 100%, ⌘/Ctrl + wheel (or pinch) over a list zooms it.
    The table itself is scaled (CSS zoom), so the list keeps its size and shows more (or fewer) rows. */
-const LIST_ZOOMS = [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5];
+const LIST_ZOOMS = [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1];   // 100% at most
 const ZOOM_KEY = { main: 'listZoom', work: 'workZoom' };
 function applyListZoom() {
   for (const [which, key] of Object.entries(ZOOM_KEY)) {
