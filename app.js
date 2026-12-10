@@ -2452,6 +2452,9 @@ for (const wrap of [$('#listWrap'), $('#workWrap')]) wrap.addEventListener('clic
   if (ui.sel.size) { ui.sel.clear(); ui.anchor = null; syncSelection(); }
 });
 $('#workToggle').addEventListener('click', () => { ui.workOpen = !ui.workOpen; savePrefs(); renderWork(); });
+// a mouse / tap on a collapse arrow doesn't focus it (no focus ring, and Space / Enter stay with
+// the shortcuts instead of toggling the list again); Tab still reaches it
+document.addEventListener('mousedown', e => { if (e.target.closest('.work-toggle, .tl-toggle')) e.preventDefault(); });
 $('.work-head').addEventListener('click', e => { if (e.target.closest('[data-worktoggle]')) $('#workToggle').click(); });   // the title toggles too
 $('.work-head').addEventListener('dblclick', e => { if (!e.target.closest('button, input, label, [data-worktoggle]')) $('#workToggle').click(); });
 const workSelShown = () => ui.workVisibleIds.filter(id => ui.sel.has(id));
