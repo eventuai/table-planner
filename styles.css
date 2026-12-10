@@ -73,7 +73,7 @@ select.btn { padding-right: 6px; }
 .menu hr { border: 0; border-top: 1px solid var(--line); margin: 5px 0; }
 
 /* ---------- split ---------- */
-.split { height: calc(100vh - 60px); display: flex; }
+.split { height: calc(100vh - 60px); height: calc(100dvh - 60px); display: flex; }   /* dvh: the height actually visible, so Android's address bar doesn't crop the bottom (100vh is the height without it) */
 .pane { position: relative; min-width: 0; }
 .map-pane { flex: 0 0 var(--split); overflow: hidden; background: #eceff3; }
 .list-pane { flex: 1; display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); }
