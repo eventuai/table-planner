@@ -20,6 +20,9 @@
   font-size: 13px;
   color: var(--text);
 }
+/* iOS: no long-press callout (Copy / Share / Look Up) on touch, where press + hold starts a drag; text fields keep it */
+html { -webkit-touch-callout: none; }
+input, textarea, [contenteditable="true"] { -webkit-touch-callout: default; }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
 button, input, select { font: inherit; color: inherit; }

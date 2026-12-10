@@ -3541,6 +3541,17 @@ function toast(msg, opt = {}) {
   setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 300); }, opt.undo || opt.action ? 5000 : 2800);
 }
 
+/* Touch: press + hold starts a drag (guest rows, table list names, the map), so the tablet's own
+   long-press menu (Copy / Open / Share…) only gets in the way: it is blocked for touch and pen, except
+   in text fields, where it is how you paste. A mouse right-click keeps the browser's menu. */
+let lastPointer = 'mouse';
+document.addEventListener('pointerdown', e => { lastPointer = e.pointerType; }, true);
+document.addEventListener('contextmenu', e => {
+  const type = e.pointerType || lastPointer;     // Chrome says which pointer opened the menu; others: the last one pressed
+  if (type === 'mouse' || e.target.closest('input, textarea, select, [contenteditable="true"]')) return;
+  e.preventDefault();
+});
+
 /* ---------- boot ---------- */
 $('#listWrap').classList.add('ctx');
 applyListZoom();
