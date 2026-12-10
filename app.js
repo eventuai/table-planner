@@ -2703,11 +2703,13 @@ tlPanel.addEventListener('click', e => {
 tlPanel.addEventListener('dblclick', e => {
   const li = e.target.closest('li[data-gid]');
   if (li) {
-    // a guest in a multi-selection: the status picker for all of them; one guest: their details
+    // a guest in a multi-selection: the status picker for all of them; one guest: nothing more than
+    // the clicks (no details editor)
     const id = li.dataset.gid;
     keepMultiOnDbl(id, e);
     getSelection()?.removeAllRanges();
-    return ui.sel.has(id) && ui.sel.size > 1 ? openCellPick(li, id, 'c-status') : openGuestDialog(id);
+    if (ui.sel.has(id) && ui.sel.size > 1) openCellPick(li, id, 'c-status');
+    return;
   }
   const head = e.target.closest('[data-tl-focus]');
   if (head && ui.mode === 'live' && !e.target.closest('input, select, button')) selectTableGuests(head.dataset.tlFocus.split(' '), e.shiftKey || e.metaKey || e.ctrlKey);
