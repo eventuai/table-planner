@@ -26,8 +26,8 @@ const MOD = IS_MAC ? '⌘' : 'Ctrl+';
      rsvp: RSVP key                   from the RSVP system (a plus guest takes the main guest's, unless
                                       marked Absent on their own)
      rsvpWas: RSVP key                planner-only: the RSVP before the planner marked the guest Absent
-     reserved: bool                   dinner_reserved in the CMS: the seat is held without a check-in
-                                      (a plus guest takes the main guest's)
+     reserved: bool                   dinner_reserved in the CMS, kept for syncing but not shown: special
+                                      guests are marked with a remark
      checkins: [{ at, via, dinner }]  this person's own check-ins (each plus guest has their own QR);
                                       via: 'kiosk' | 'qr' | 'admin' | 'planner' | 'legacy',
                                       dinner: 'yes' | 'no' | null (null = not asked, e.g. skipped the kiosk)
@@ -312,12 +312,10 @@ const focusLabel = () => ui.focusTable === '__none' ? 'Unassigned' : focusIds().
    standby, not checked in / no seat  → standby   (the pool, as before)
    checked in                         → arrived   (with no seat too: Unassigned + Checked-in finds them)
    RSVP declined / absent             → absent
-   anything else                      → pending   (a reserved guest too: a Reserved tag by the name; a plus guest
-                                                   whose party is in stays pending until their own QR) */
+   anything else                      → pending   (a plus guest whose party is in stays pending until their own QR) */
 const mainOf = (g, byId) => (g.main && byId.get(g.main)) || null;
 const rsvpOf = (g, byId = gmap()) => (g.main && normRsvp(g.rsvp) === 'absent' ? 'absent' : null)   // a plus guest marked absent on their own
   || normRsvp(mainOf(g, byId)?.rsvp) || normRsvp(g.rsvp) || 'confirmed';
-const reservedOf = (g, byId = gmap()) => !!(g.reserved || mainOf(g, byId)?.reserved);
 const checkedIn = g => (g.checkins?.length || 0) > 0;
 /* the dinner answer of this person's latest check-in that has one; null = not asked (counts as staying) */
 const dinnerOf = g => { const c = g.checkins || []; for (let i = c.length - 1; i >= 0; i--) if (c[i].dinner) return c[i].dinner; return null; };
@@ -893,7 +891,6 @@ function tableOptionList() {
 function statusTip(g) {
   const byId = guestIndex, m = mainOf(g, byId);
   return [`RSVP: ${RSVP[rsvpOf(g, byId)]}${m ? ` (with ${m.name})` : ''}`,
-    reservedOf(g, byId) && 'Dinner seat reserved',
     checkedIn(g) ? `Checked in ${fmtTime(g.checkedInAt)}${{ yes: ' · staying for dinner', no: ' · no dinner' }[dinnerOf(g)] || ''}` : 'Not checked in',
     'Double-click to change: Checked-in / Pending / Absent'].filter(Boolean).join('\n');
 }
@@ -912,7 +909,7 @@ function rowHTML(g, opts, cutSet, workSet, inWorkTable) {
   return `<tr data-id="${esc(g.id)}" draggable="true" class="${cls}">
     <td class="c-ck"><input type="checkbox" class="ck"${sel ? ' checked' : ''}></td>
     <td class="c-id"${!inWorkTable && workSet?.has(g.id) ? ' title="In working list"' : ''}>${hl(g.id)}</td>
-    <td class="c-name" title="${esc(g.name + (g.org ? `\n${g.org}` : ''))}"><div class="nm">${hl(g.name)}${isSb && g.status !== 'standby' ? `<span class="tag sb" title="Standby guest">Standby</span>` : ''}${g.status === 'pending' && reservedOf(g, guestIndex) ? `<span class="tag rsv" title="Dinner seat reserved: hold the seat even without a check-in">Reserved</span>` : ''}</div>${g.org ? `<div class="org">${hl(g.org)}</div>` : ''}</td>
+    <td class="c-name" title="${esc(g.name + (g.org ? `\n${g.org}` : ''))}"><div class="nm">${hl(g.name)}${isSb && g.status !== 'standby' ? `<span class="tag sb" title="Standby guest">Standby</span>` : ''}</div>${g.org ? `<div class="org">${hl(g.org)}</div>` : ''}</td>
     <td class="c-remark" title="${esc(g.remark ? `${g.remark}\n` : '')}Double-click to change">${hl(g.remark || '')}</td>
     <td class="c-table">${tsel}</td>
     <td class="c-oic" title="Double-click to change">${hl(g.oic)}</td>
@@ -3039,7 +3036,7 @@ function closeCellPick() {
      Checked-in  adds a check-in made in the planner (no dinner answer: the dinner question is the kiosk's)
      Pending     removes the check-ins, and an Absent / Declined RSVP goes back to what it was (or Confirmed)
      Absent      removes the check-ins and sets the RSVP to Absent (the RSVP it had is kept in rsvpWas)
-   The dinner answer is never changed here, and Reserved is changed in the check-in system. */
+   The dinner answer is never changed here. */
 const isAbsentRsvp = r => r === 'absent' || r === 'declined';
 const STATUS_ACTIONS = [
   { v: 'arrived', label: 'Checked-in', cls: 'ssel st-arrived' },

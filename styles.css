@@ -244,7 +244,6 @@ td.c-name { max-width: 1px; overflow: hidden; text-overflow: ellipsis; font-weig
 mark { background: #fef08a; color: inherit; border-radius: 2px; padding: 0 1px; }
 .tag { display: inline-block; font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 10px; margin-left: 6px; vertical-align: 1px; }
 .tag.sb { background: #f3e8ff; color: #7e22ce; }
-.tag.rsv { background: #ccfbf1; color: #115e59; }   /* pending, but the dinner seat is reserved */
 .tsel { width: 100%; height: 28px; border: 1px solid transparent; background: transparent; border-radius: 6px; padding: 0 4px; text-overflow: ellipsis; }
 .tsel:hover, .tsel:focus { border-color: var(--line-2); background: #fff; }
 .tsel.none { color: var(--muted); font-style: italic; }
