@@ -45,6 +45,7 @@ function normRsvp(s) {
 }
 const STORE_KEY = 'rsvp-table-planner:v1';
 const PREF_KEY = 'rsvp-table-planner:prefs';
+const VIEW_KEY = 'rsvp-table-planner:view';   // map / table lists pan + zoom, kept across reloads
 const WORK_KEY = 'rsvp-table-planner:work';
 const fmtTime = ts => ts ? new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
 
@@ -244,6 +245,7 @@ if (!state.guests.some(g => 'org' in g)) {
 }
 let stats = new Map();
 const prefs = (() => { try { return JSON.parse(localStorage.getItem(PREF_KEY)) || {}; } catch { return {}; } })();
+const savedView = (() => { try { return JSON.parse(localStorage.getItem(VIEW_KEY)) || {}; } catch { return {}; } })();
 /* Default view: map | list side by side (50/50), table lists take ~64% of the map pane, working list collapsed. */
 const VIEW_DEFAULTS = { split: 50, tlOpen: true, tlFrac: 0.64, workOpen: false, workH: 260, workW: 520 };
 const defaultTlH = () => Math.round(Math.max(110, (window.innerHeight - 60) * VIEW_DEFAULTS.tlFrac));
@@ -269,7 +271,7 @@ const ui = {
   showTime: prefs.showTime ?? false,   // checked-in time in the guest lists (hidden by default)
   tlOpen: prefs.tlOpen ?? VIEW_DEFAULTS.tlOpen, tlH: prefs.tlH || defaultTlH(),   // table lists under the map
   printOrient: prefs.printOrient === 'portrait' ? 'portrait' : 'landscape',          // A3 print-out of the table lists
-  tlView: { set: false, x: 12, y: 12, k: 1 },              // pan / zoom of the table lists canvas
+  tlView: savedView.tl ? { set: true, ...savedView.tl } : { set: false, x: 12, y: 12, k: 1 },   // pan / zoom of the table lists canvas
   tlOrder: [],            // guest ids in the order the table lists show them (Shift+click ranges)
   lastList: 'main',       // last area used: 'main' | 'work' | 'map' — decides where ⌘A / Delete / paste act
 };
@@ -286,6 +288,28 @@ function save() {
 }
 const savePrefs = () => localStorage.setItem(PREF_KEY, JSON.stringify({ mode: ui.mode, split: ui.split, workOpen: ui.workOpen, workH: ui.workH, workW: ui.workW, showTime: ui.showTime, listZoom: ui.listZoom, workZoom: ui.workZoom, tipsShown: !ui.hintHidden, tlOpen: ui.tlOpen, tlH: ui.tlH, printOrient: ui.printOrient }));
 const saveWork = () => localStorage.setItem(WORK_KEY, JSON.stringify(ui.work));
+/* The map and table lists views (pan + zoom) survive a reload. The map keeps its zoom and the world point
+   at its centre, so a different window size still shows the same spot. Saved a moment after the last change. */
+let viewTimer, mapViewReady = false;
+function saveViewSoon() {
+  clearTimeout(viewTimer);
+  viewTimer = setTimeout(() => {
+    const out = {};
+    const r = svg.getBoundingClientRect();
+    if (mapViewReady && r.width) { const { x, y, k } = ui.view; out.map = { k, cx: (r.width / 2 - x) / k, cy: (r.height / 2 - y) / k }; }
+    else if (savedView.map) out.map = savedView.map;
+    if (ui.tlView.set) { const { x, y, k } = ui.tlView; out.tl = { x, y, k }; }
+    try { localStorage.setItem(VIEW_KEY, JSON.stringify(out)); savedView.map = out.map; } catch { /* quota */ }
+  }, 300);
+}
+function restoreMapView() {
+  const m = savedView.map, r = svg.getBoundingClientRect();
+  if (!m || !r.width || ![m.k, m.cx, m.cy].every(Number.isFinite)) return false;
+  const k = clamp(m.k, 0.15, 4);
+  ui.view = { k, x: r.width / 2 - m.cx * k, y: r.height / 2 - m.cy * k };
+  applyView();
+  return true;
+}
 
 /* Undo / redo steps are { state, sel, work }: a data change keeps the whole event (state), the selection
    and the working list before it; a working-list change (add, remove, clear) keeps the working list and
@@ -722,6 +746,7 @@ function renderMap() {
   world.innerHTML = h;
   world.setAttribute('transform', `translate(${ui.view.x} ${ui.view.y}) scale(${k})`);
   $('#zoomLabel').textContent = `${Math.round(k * 100)}%`;
+  if (mapViewReady) saveViewSoon();
 }
 const normRect = (a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) });
 
@@ -1530,6 +1555,7 @@ function applyTlView() {
   if (b) b.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.k})`;
   const z = $('#tlZoom');
   if (z) z.textContent = Math.round(v.k * 100) + '%';
+  saveViewSoon();
 }
 function tlFit() {
   const b = $('#tlBoard'), g = $('#tlGrid');
@@ -3494,6 +3520,6 @@ function toast(msg, opt = {}) {
 $('#listWrap').classList.add('ctx');
 applyListZoom();
 render();
-requestAnimationFrame(fit);
+requestAnimationFrame(() => { if (!restoreMapView()) fit(); mapViewReady = true; saveViewSoon(); });
 let resizeT;
 window.addEventListener('resize', () => { applyListLayout(); clearTimeout(resizeT); resizeT = setTimeout(() => { if (!atZoomStep()) fit(); }, 150); });
