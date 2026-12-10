@@ -1102,7 +1102,7 @@ function renderList() {
   syncCheckAll();
   const nHidden = state.guests.length - listGuests().length;
   $('#listFoot').innerHTML = `<span>Showing ${rows.length} of ${state.guests.length - nHidden}${nHidden ? ` <span class="muted" title="Guests and plus guests who checked in but aren't staying for dinner">· ${plural(nHidden, 'guest')} not staying for dinner hidden</span>` : ''}</span>
-    <span class="list-tip">Click / ${MOD}click / Shift+click to select · drag rows onto a map table or the working list · hover a list + A selects / deselects all in it · W adds selection · D deselects · X clears the working list · ${MOD}C ${MOD}X ${MOD}V · paste rows from Excel to import</span>`;
+    <span class="list-tip">Click / ${MOD}click / Shift+click to select · drag rows onto a map table or the working list · hover a list + A selects / deselects all in it · W adds selection · D deselects · X takes the selected out of the working list (none selected: clears it) · ${MOD}C ${MOD}X ${MOD}V · paste rows from Excel to import</span>`;
 }
 
 function renderSummary() {
@@ -3043,8 +3043,9 @@ document.addEventListener('keydown', e => {
     if (ui.sel.size) { ui.sel.clear(); ui.anchor = null; setCursor(null); syncSelection(); }
     return;
   }
-  if (k.toLowerCase() === 'x' && !mod && !e.altKey && ui.tab === 'guests') {   // X = clear the working list (Undo in the toast)
-    if (ui.work.length) $('#workClear').click(); else toast('Working list is already empty');
+  if (k.toLowerCase() === 'x' && !mod && !e.altKey && ui.tab === 'guests') {   // X = take the selected guests out of the working list; none selected there: clear it (Undo in the toast)
+    if (workSelShown().length) removeFromWork(workSelShown());
+    else if (ui.work.length) $('#workClear').click(); else toast('Working list is already empty');
     return;
   }
   if (k === '/') { e.preventDefault(); search.focus(); search.select(); return; }
