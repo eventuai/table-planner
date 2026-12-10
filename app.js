@@ -2748,21 +2748,27 @@ tlGridEl.addEventListener('pointerdown', e => {
   if (!(e.button === 1 || spaceDown || (e.button === 0 && !onItem))) return;
   e.preventDefault();
   getSelection()?.removeAllRanges();
-  const v = ui.tlView, sx = e.clientX, sy = e.clientY, ox = v.x, oy = v.y;
+  const v = ui.tlView, sx = e.clientX, sy = e.clientY, ox = v.x, oy = v.y, pid = e.pointerId;
   tlGridEl.classList.add('panning');
-  const move = ev => { if (!(ev.buttons & 5)) return end(); tlPanEnd = Date.now(); v.x = ox + ev.clientX - sx; v.y = oy + ev.clientY - sy; v.set = true; applyTlView(); };
-  const end = () => { tlGridEl.classList.remove('panning'); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); window.removeEventListener('blur', end); };
+  const move = ev => { if (ev.pointerId !== pid) return; if (!(ev.buttons & 5)) return end(); tlPanEnd = Date.now(); v.x = ox + ev.clientX - sx; v.y = oy + ev.clientY - sy; v.set = true; applyTlView(); };
+  const end = ev => {
+    if (ev?.pointerId !== undefined && ev.pointerId !== pid) return;
+    tlGridEl.classList.remove('panning');
+    window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end); window.removeEventListener('blur', end);
+  };
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', end);
+  window.addEventListener('pointercancel', end);
   window.addEventListener('blur', end);
 });
 function tlLasso(e) {
   e.preventDefault();
   getSelection()?.removeAllRanges();
   const add = e.metaKey || e.ctrlKey || e.shiftKey, base = add ? new Set(ui.sel) : new Set();
-  const sx = e.clientX, sy = e.clientY;
+  const sx = e.clientX, sy = e.clientY, pid = e.pointerId;
   let box = null, key = '';
   const move = ev => {
+    if (ev.pointerId !== pid) return;     // a second finger doesn't move the lasso
     const x = Math.min(sx, ev.clientX), y = Math.min(sy, ev.clientY), w = Math.abs(ev.clientX - sx), h = Math.abs(ev.clientY - sy);
     if (!box) {
       if (w < 4 && h < 4) return;
@@ -2781,13 +2787,15 @@ function tlLasso(e) {
     ui.anchor = hits[0] || null;
     syncSelection();
   };
-  const end = () => {
-    window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); window.removeEventListener('blur', end);
+  const end = ev => {
+    if (ev?.pointerId !== undefined && ev.pointerId !== pid) return;
+    window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end); window.removeEventListener('blur', end);
     if (box) box.remove();
-    else if (!add && ui.sel.size) { ui.sel.clear(); ui.anchor = null; setCursor(null); syncSelection(); }   // click on empty space
+    else if (ev?.type === 'pointerup' && !add && ui.sel.size) { ui.sel.clear(); ui.anchor = null; setCursor(null); syncSelection(); }   // click on empty space
   };
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', end);
+  window.addEventListener('pointercancel', end);
   window.addEventListener('blur', end);
 }
 tlGridEl.addEventListener('wheel', e => {
