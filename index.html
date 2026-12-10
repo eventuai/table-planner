@@ -32,7 +32,7 @@
       <button class="btn" id="menuBtn">Data ▾</button>
       <div class="menu" id="menu" hidden>
         <button data-act="export-csv">Export guests (CSV)</button>
-        <button data-act="import-csv" title="Updates guests already in the list (matched by ID, or by name); new rows are skipped">Update guests from CSV / TSV…</button>
+        <button data-act="import-csv" title="Updates guests already in the list (matched by guest ID, or by name); new rows are skipped">Update guests from CSV / TSV…</button>
         <hr>
         <button data-act="export-json">Export project (JSON)</button>
         <button data-act="import-json">Import project (JSON)…</button>
@@ -122,7 +122,7 @@
       <div class="list-toolbar">
         <div class="searchbox">
           <svg viewBox="0 0 20 20" width="16" height="16"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-          <input id="search" type="search" placeholder="Search ID, name, organization, OIC or remark…   //regex" title="Start with // for a regular expression, e.g. //^T1$ or //vegetarian|halal" autocomplete="off" spellcheck="false">
+          <input id="search" type="search" placeholder="Search guest ID, name, organization, OIC or remark…   //regex" title="Start with // for a regular expression, e.g. //^T1$ or //vegetarian|halal" autocomplete="off" spellcheck="false">
           <span class="rx-tag" hidden>regex</span>
           <kbd>/</kbd>
         </div>
@@ -154,7 +154,7 @@
         <table class="grid" id="guestTable">
           <thead><tr>
             <th class="c-ck"><input type="checkbox" id="ckAll" title="Select all shown"></th>
-            <th data-sort="id" class="c-id">ID</th>
+            <th data-sort="id" class="c-id">Guest ID</th>
             <th data-sort="name">Name <small class="th-sub">/ Organization</small></th>
             <th data-sort="remark" class="c-remark">Remark</th>
             <th data-sort="table" class="c-table">Table</th>
@@ -200,7 +200,7 @@
           <table class="grid" id="workTable">
             <thead><tr>
               <th class="c-ck"><input type="checkbox" id="ckWork" title="Select all in working list"></th>
-              <th data-wsort="id" class="c-id">ID</th><th data-wsort="name">Name <small class="th-sub">/ Organization</small></th><th data-wsort="remark" class="c-remark">Remark</th><th data-wsort="table" class="c-table">Table</th><th data-wsort="oic" class="c-oic">OIC</th><th data-wsort="status" class="c-status">Status</th><th class="c-act"></th>
+              <th data-wsort="id" class="c-id">Guest ID</th><th data-wsort="name">Name <small class="th-sub">/ Organization</small></th><th data-wsort="remark" class="c-remark">Remark</th><th data-wsort="table" class="c-table">Table</th><th data-wsort="oic" class="c-oic">OIC</th><th data-wsort="status" class="c-status">Status</th><th class="c-act"></th>
             </tr></thead>
             <tbody id="workTbody"></tbody>
           </table>
@@ -227,6 +227,7 @@
       <label>Name<input name="gname" autocomplete="off"></label>
       <label class="span2">Organization<input name="gorg" list="orgList" autocomplete="off"></label>
       <label class="span2">Remark<input name="gremark" list="remarkList" autocomplete="off"></label>
+      <label class="span2">Dietary instruction<input name="gdiet" autocomplete="off" placeholder="e.g. Vegetarian, no seafood"></label>
       <label>Table<select name="gtable"></select></label>
       <label>Assigned OIC<input name="goic" list="oicList" autocomplete="off"></label>
       <label>Status <small class="muted">(from check-in system)</small><select name="gstatus" disabled>
@@ -245,6 +246,10 @@
 <datalist id="orgList"></datalist>
 <datalist id="remarkList"></datalist>
 
+<div class="menu tl-print-menu" id="tlPrintMenu" hidden></div>
+<!-- the A3 print-out of the table lists: built just before printing, only shown on paper -->
+<style id="printPage"></style>
+<div id="printArea"></div>
 <div id="toasts"></div>
 <div id="ghost" hidden></div>
 <div id="dragImg"></div>
