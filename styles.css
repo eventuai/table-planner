@@ -422,8 +422,15 @@ td.c-name .org { font-size: 11px; font-weight: 400; color: #667085; line-height:
 #guestsView.side > #workResizer::after { left: 2px; top: 50%; width: 3px; height: 36px; margin: -18px 0 0; }
 #guestsView.side > #workPanel { grid-column: 3; grid-row: 1 / 6; min-height: 0; }
 #guestsView.side > #listFoot { grid-row: 6; grid-column: 1 / -1; }
+/* the guest list's zoom bar: bottom of the list's row (unplaced, it fell into the empty row of the hidden group chips) */
+#guestsView.side > .lz-anchor { grid-row: 5; align-self: end; }
 #guestsView.side.work-collapsed { grid-template-columns: minmax(0, 1fr) 0 auto; }
 #guestsView.side .work.collapsed { border-left: 1px solid var(--line-2); }
+/* collapsed beside the guest list: a narrow strip, its title turned 90° */
+#guestsView.side .work.collapsed .work-head { writing-mode: vertical-rl; flex-wrap: nowrap; padding: 10px 6px; gap: 8px; border-bottom: 0; flex: 1; justify-content: flex-start; cursor: pointer; }
+#guestsView.side .work.collapsed .work-toggle { writing-mode: horizontal-tb; transform: rotate(90deg); height: 20px; }
+#guestsView.side .work.collapsed .work-count { writing-mode: horizontal-tb; }
+#guestsView.side .work.collapsed .work-sum { white-space: nowrap; }
 
 /* while dragging a splitter: no text selection, one cursor everywhere */
 .splitter, .work-resizer { touch-action: none; user-select: none; }

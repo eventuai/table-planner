@@ -2636,7 +2636,11 @@ document.addEventListener('click', e => {                         // checkboxes 
   const b = e.target.closest(NO_FOCUS);
   if (b && e.detail && !b.closest('dialog') && document.activeElement?.matches?.(NO_FOCUS)) document.activeElement.blur();
 });
-$('.work-head').addEventListener('click', e => { if (e.target.closest('[data-worktoggle]')) $('#workToggle').click(); });   // the title toggles too
+$('.work-head').addEventListener('click', e => {   // the title toggles too; collapsed beside the guest list, so does the whole strip
+  if (e.target.closest('#workToggle')) return;
+  const strip = !ui.workOpen && $('#guestsView').classList.contains('side');
+  if (strip || e.target.closest('[data-worktoggle]')) $('#workToggle').click();
+});
 $('.work-head').addEventListener('dblclick', e => { if (!e.target.closest('button, input, label, [data-worktoggle]')) $('#workToggle').click(); });
 const workSelShown = () => ui.workVisibleIds.filter(id => ui.sel.has(id));
 $('#workRemove').addEventListener('click', () => removeFromWork(workSelShown()));
