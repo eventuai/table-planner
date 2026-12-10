@@ -763,8 +763,8 @@ function rowHTML(g, opts, cutSet, workSet, inWorkTable) {
   const tsel = `<select class="tsel${none ? (isSb ? ' sbpick' : ' none') : ''}" data-id="${esc(g.id)}" title="Move / assign table">
     <option value="">${isSb ? 'Assign to table…' : '— Unassigned —'}</option>
     ${opts.map(o => `<option value="${o.id}"${o.id === g.table ? ' selected' : ''}>${esc(o.text)}</option>`).join('')}</select>`;
-  // status is read-only here: it is kept up to date in the check-in system
-  const ssel = `<span class="ssel st-${g.status} ro" title="Status is updated in the check-in system">${STATUS[g.status]}</span>`;
+  // status: double-click the cell to change it (see openCellPick)
+  const ssel = `<span class="ssel st-${g.status} ro" title="Double-click to change the status">${STATUS[g.status]}</span>`;
   let act = g.status === 'arrived' ? `<span class="time" title="Checked in">✓ ${fmtTime(g.checkedInAt)}</span>` : '';
   if (inWorkTable) act += `<button class="wrm" data-wrm="${esc(g.id)}" title="Remove from working list">×</button>`;
   const sel = ui.sel.has(g.id);
@@ -773,9 +773,9 @@ function rowHTML(g, opts, cutSet, workSet, inWorkTable) {
     <td class="c-ck"><input type="checkbox" class="ck"${sel ? ' checked' : ''}></td>
     <td class="c-id"${!inWorkTable && workSet?.has(g.id) ? ' title="In working list"' : ''}>${hl(g.id)}</td>
     <td class="c-name" title="${esc(g.name + (g.org ? `\n${g.org}` : ''))}"><div class="nm">${hl(g.name)}${isSb && g.status !== 'standby' ? `<span class="tag sb" title="Standby guest">Standby</span>` : ''}</div>${g.org ? `<div class="org">${hl(g.org)}</div>` : ''}</td>
-    <td class="c-remark" title="${esc(g.remark || '')}">${hl(g.remark || '')}</td>
+    <td class="c-remark" title="${esc(g.remark ? `${g.remark}\n` : '')}Double-click to change">${hl(g.remark || '')}</td>
     <td class="c-table">${tsel}</td>
-    <td class="c-oic">${hl(g.oic)}</td>
+    <td class="c-oic" title="Double-click to change">${hl(g.oic)}</td>
     <td class="c-status">${ssel}</td>
     <td class="c-act">${act}</td></tr>`;
 }
@@ -2129,12 +2129,19 @@ function bindRows(tb, list) {
     if (rm) return removeFromWork([rm.dataset.wrm]);
     const tr = e.target.closest('tr[data-id]');
     if (!tr || e.target.closest('select, button')) return;
+    if (e.detail < 2) preClickSel = { id: tr.dataset.id, sel: new Set(ui.sel), t: Date.now() };   // the selection before a double-click's first click
     clickGuest(tr.dataset.id, e, e.target.classList.contains('ck'), order());
     if (e.target.classList.contains('ck')) e.target.blur();      // keep ↑/↓ working after ticking a box
   });
+  // double-click Remark, OIC or Status edits just that value (ID, name and organization are not edited here)
   tb.addEventListener('dblclick', e => {
-    const tr = e.target.closest('tr[data-id]');
-    if (tr && !e.target.closest('select, button, input')) openGuestDialog(tr.dataset.id);
+    const tr = e.target.closest('tr[data-id]'), td = e.target.closest('td');
+    if (!tr || !td || e.target.closest('select, button, input')) return;
+    const id = tr.dataset.id, p = preClickSel;
+    // double-clicking a row of a multi-selection keeps the selection, so the change goes to all of it
+    if (p && p.id === id && p.sel.has(id) && p.sel.size > 1 && Date.now() - p.t < 800 && !(e.shiftKey || e.metaKey || e.ctrlKey)) { ui.sel = p.sel; syncSelection(); }
+    getSelection()?.removeAllRanges();
+    openCellPick(td, id);
   });
   tb.addEventListener('change', e => {
     const id = e.target.dataset.id;
@@ -2705,6 +2712,108 @@ $('#fileInput').addEventListener('change', async e => {
   const text = await file.text();
   if (fileMode === 'json') importProject(text); else importGuests(parseDelimited(text), file.name);
 });
+
+/* ---------- in-cell picker: double-click Remark, OIC or Status in the guest list / working list ----------
+   Shows the values already in use (with how many guests have each) to pick from; Remark and OIC also take
+   a new value typed in the box. When the row is part of a selection the change goes to every selected guest. */
+let preClickSel = null;
+const CELL_FIELDS = { 'c-remark': ['remark', 'Remark'], 'c-oic': ['oic', 'OIC'], 'c-status': ['status', 'Status'] };
+let cellPick = null;
+function closeCellPick() {
+  if (!cellPick) return;
+  cellPick.el.remove();
+  document.removeEventListener('pointerdown', cellPick.outside, true);
+  window.removeEventListener('resize', closeCellPick);
+  cellPick.wrap?.removeEventListener('scroll', closeCellPick);
+  cellPick = null;
+}
+function cellPickOptions(field) {
+  if (field === 'status') return Object.entries(STATUS).map(([v, label]) => ({ v, label, cls: `ssel st-${v}` }));
+  const m = new Map();
+  for (const g of state.guests) {
+    const v = String(g[field] || '').trim();
+    if (!v) continue;
+    const e = m.get(v.toLowerCase()) || { v, label: v, n: 0 };
+    e.n++; m.set(v.toLowerCase(), e);
+  }
+  return [...m.values()].sort((a, b) => natCmp(a.label, b.label));
+}
+function openCellPick(td, id) {
+  closeCellPick();
+  const [field, name] = CELL_FIELDS[[...td.classList].find(c => CELL_FIELDS[c])] || [];
+  const g = guestById(id);
+  if (!field || !g) return;
+  const ids = ui.sel.has(id) && ui.sel.size > 1 ? [...ui.sel] : [id];
+  const cur = field === 'status' ? g.status : String(g[field] || '').trim();
+  const typed = field !== 'status', all = cellPickOptions(field);
+  const el = document.createElement('div');
+  el.className = 'cell-pick';
+  el.innerHTML = `<div class="cp-head">${esc(name)}${ids.length > 1 ? ` · ${plural(ids.length, 'guest')}` : ''}</div>` +
+    (typed ? `<input class="cp-q" placeholder="Type to filter or add new ${esc(name)}" value="" spellcheck="false">` : '') +
+    `<div class="cp-list"></div>`;
+  document.body.appendChild(el);
+  const q = el.querySelector('.cp-q'), list = el.querySelector('.cp-list');
+  let shown = [], active = -1;
+  const draw = () => {
+    const t = (q?.value || '').trim(), tl = t.toLowerCase();
+    shown = all.filter(o => !tl || o.label.toLowerCase().includes(tl));
+    const exact = all.some(o => o.label.toLowerCase() === tl);
+    const rows = shown.map(o => ({ ...o }));
+    if (typed && t && !exact) rows.unshift({ v: t, label: t, add: true });
+    if (typed && cur && !tl) rows.push({ v: '', label: `No ${name}`, clear: true });
+    shown = rows;
+    if (active >= shown.length) active = shown.length - 1;
+    list.innerHTML = shown.map((o, i) => `<button type="button" data-i="${i}" class="cp-opt${i === active ? ' active' : ''}${o.v === cur && !o.add ? ' cur' : ''}${o.clear ? ' clear' : ''}">` +
+      (o.cls ? `<span class="${o.cls}">${esc(o.label)}</span>` : o.add ? `<span>Add “${esc(o.label)}”</span>` : `<span>${esc(o.label)}</span>`) +
+      (o.n ? `<i>${o.n}</i>` : '') + (o.v === cur && !o.add ? '<b>✓</b>' : '') + '</button>').join('') ||
+      `<div class="cp-empty">No ${esc(name)} yet — type one</div>`;
+    list.querySelector('.active')?.scrollIntoView({ block: 'nearest' });
+  };
+  draw();
+  // place under the cell, kept on screen
+  const r = td.getBoundingClientRect(), w = Math.max(200, r.width);
+  el.style.minWidth = w + 'px';
+  const h = el.offsetHeight, below = innerHeight - r.bottom - 8;
+  el.style.left = Math.max(8, Math.min(r.left, innerWidth - el.offsetWidth - 8)) + 'px';
+  el.style.top = (below >= h || below >= r.top ? r.bottom + 2 : Math.max(8, r.top - h - 2)) + 'px';
+  const pick = i => { const o = shown[i]; if (o) applyCellPick(field, name, ids, o.v); };
+  list.addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) pick(+b.dataset.i); });
+  el.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); return closeCellPick(); }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault(); e.stopPropagation();
+      active = Math.max(0, Math.min(shown.length - 1, active + (e.key === 'ArrowDown' ? 1 : -1))); draw();
+    }
+    if (e.key === 'Enter') {
+      e.preventDefault(); e.stopPropagation();
+      if (active >= 0) return pick(active);
+      const t = q?.value.trim();
+      if (t) applyCellPick(field, name, ids, all.find(o => o.label.toLowerCase() === t.toLowerCase())?.v ?? t);
+    }
+  });
+  q?.addEventListener('input', () => { active = -1; draw(); });
+  const outside = e => { if (!el.contains(e.target)) closeCellPick(); };
+  const wrap = td.closest('.table-wrap');
+  cellPick = { el, outside, wrap };
+  document.addEventListener('pointerdown', outside, true);
+  window.addEventListener('resize', closeCellPick);
+  wrap?.addEventListener('scroll', closeCellPick);
+  if (q) q.focus(); else { active = Math.max(0, shown.findIndex(o => o.v === cur)); draw(); list.querySelector('.active')?.focus(); }
+}
+function applyCellPick(field, name, ids, value) {
+  closeCellPick();
+  const gs = ids.map(guestById).filter(g => g && (field === 'status' ? g.status !== value : String(g[field] || '').trim() !== value));
+  if (!gs.length) return;
+  pushUndo();
+  for (const g of gs) {
+    if (field !== 'status') { g[field] = value; continue; }
+    g.status = value;
+    g.checkedInAt = value === 'arrived' ? (g.checkedInAt || Date.now()) : null;
+  }
+  afterChange();
+  const shown = field === 'status' ? STATUS[value] : value || `no ${name}`;
+  toast(`${gs.length === 1 ? gs[0].name : plural(gs.length, 'guest')}: ${name} → ${shown}`, { undo: true });
+}
 
 /* guest dialog */
 let editingId = null;

@@ -591,3 +591,19 @@ body.resizing, body.resizing * { user-select: none !important; cursor: var(--res
 /* the Working list title toggles the list like the arrow */
 .work-head [data-worktoggle] { cursor: pointer; user-select: none; }
 .work-head .work-title:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* in-cell picker (double-click Remark / OIC / Status in a guest row) */
+.cell-pick { position: fixed; z-index: 60; max-width: 300px; background: #fff; border: 1px solid var(--line-2); border-radius: 10px; box-shadow: 0 10px 28px rgba(16,24,40,.16); padding: 6px; display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; }
+.cell-pick .cp-head { font-size: 11px; font-weight: 600; color: var(--muted); padding: 1px 4px; }
+.cell-pick .cp-q { border: 1px solid var(--line-2); border-radius: 7px; padding: 5px 8px; font: inherit; outline: none; }
+.cell-pick .cp-q:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-bg); }
+.cell-pick .cp-list { max-height: 240px; overflow-y: auto; display: flex; flex-direction: column; }
+.cell-pick .cp-opt { display: flex; align-items: center; gap: 8px; border: 0; background: none; text-align: left; padding: 5px 7px; border-radius: 6px; font: inherit; color: var(--text, #101828); cursor: pointer; }
+.cell-pick .cp-opt > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cell-pick .cp-opt > span.ssel { flex: none; }
+.cell-pick .cp-opt:hover, .cell-pick .cp-opt.active { background: var(--gray-bg); outline: none; }
+.cell-pick .cp-opt.cur { font-weight: 600; }
+.cell-pick .cp-opt.clear { color: var(--muted); font-style: italic; border-top: 1px solid var(--line); border-radius: 0 0 6px 6px; margin-top: 2px; }
+.cell-pick .cp-opt i { font-style: normal; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cell-pick .cp-opt b { color: var(--accent); font-size: 12px; margin-left: auto; }
+.cell-pick .cp-empty { color: var(--muted); padding: 6px 7px; font-style: italic; }
