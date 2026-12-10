@@ -2761,12 +2761,29 @@ $('#clearFocus').addEventListener('click', () => setFocus(null));
 function toggleHint(hide = !ui.hintHidden) { ui.hintHidden = hide; savePrefs(); renderToolbar(); }
 $('#mapHint').addEventListener('click', e => { if (e.target.closest('[data-hint="hide"]')) toggleHint(true); });
 $('#hintToggle').addEventListener('click', () => toggleHint());
-/* Reset view: back to the default split / panel sizes, then fit the map and the table lists. */
+/* Reset view: everything looks as on a first visit — default split / panel sizes, no search, filters,
+   chips, selection or sorting, list zoom 100%, checked-in time hidden, Guests tab — then the map and
+   the table lists are fitted. Kept: the plan itself (with its table-list options), the working list's
+   guests, the Design / Live mode and the clipboard. */
 function resetView() {
   const d = VIEW_DEFAULTS;
-  Object.assign(ui, { split: d.split, tlOpen: d.tlOpen, tlH: defaultTlH(), workOpen: d.workOpen, workH: d.workH, workW: d.workW });
+  Object.assign(ui, {
+    split: d.split, tlOpen: d.tlOpen, tlH: defaultTlH(), workOpen: d.workOpen, workH: d.workH, workW: d.workW,
+    listZoom: 1, workZoom: 1, showTime: false, hintHidden: true,
+    selItem: null, focusTable: null, focusMore: [], filter: 'all', fStatuses: [], followOmit: [],
+    group: 'all', org: 'all', remark: 'all', query: '', terms: [], sort: { key: 'id', dir: 1 },
+    workSort: { key: null, dir: 1 },
+    workF: { open: false, q: '', terms: [], status: 'all', statuses: [], table: '', org: 'all' },
+    sel: new Set(), anchor: null, cursor: null, cursorAnchor: null, lastList: 'main',
+  });
   savePrefs();
+  for (const box of [search, ws]) { box.value = ''; markSearchBox(box, parseQuery('', [])); }
+  applyShowTime();
+  applyListZoom();
+  if (ui.tab !== 'guests') $('.tabs [data-tab="guests"]').click();
   render();
+  syncSelection();
+  for (const el of [$('#listWrap'), $('#workWrap')]) el.scrollTop = el.scrollLeft = 0;
   requestAnimationFrame(() => { fit(); tlFit(); });
   toast('View reset');
 }
