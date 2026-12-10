@@ -55,7 +55,7 @@ function rng(seed) {
     return ((t ^ t >>> 14) >>> 0) / 4294967296;
   };
 }
-function demoData() {
+function demoData({ plusGuests = true } = {}) {
   const r = rng(11);
   const pick = a => a[Math.floor(r() * a.length)];
   const FIRST = ['Aaron', 'Bella', 'Calvin', 'Daisy', 'Edwin', 'Fiona', 'Gary', 'Hannah', 'Ivan', 'Jasmine', 'Kelvin', 'Lydia', 'Marcus', 'Natalie', 'Oscar', 'Priscilla', 'Quentin', 'Rachel', 'Samuel', 'Tiffany', 'Vincent', 'Winnie', 'Xavier', 'Yvonne', 'Zachary', 'Angela', 'Brian', 'Cherry', 'Derek', 'Elaine', 'Felix', 'Grace', 'Henry', 'Iris', 'Jason', 'Karen', 'Leon', 'Mandy', 'Nelson', 'Olivia'];
@@ -113,7 +113,7 @@ function demoData() {
       const prev = guests[guests.length - 1];
       const head = prev && prev.table === t.id ? (prev.main ? guests.find(x => x.id === prev.main) : prev) : null;
       const nPlus = head ? guests.filter(x => x.main === head.id).length : 0;
-      if (k > 0 && head && nPlus < 3 && r4() < (nPlus ? 0.4 : 0.18)) Object.assign(g, { id: `${head.id}+${nPlus + 1}`, main: head.id, org: head.org, remark: head.remark, oic: head.oic, reserved: false });
+      if (plusGuests && k > 0 && head && nPlus < 3 && r4() < (nPlus ? 0.4 : 0.18)) Object.assign(g, { id: `${head.id}+${nPlus + 1}`, main: head.id, org: head.org, remark: head.remark, oic: head.oic, reserved: false });
       guests.push(g);
     }
   });
@@ -128,8 +128,8 @@ function demoData() {
 }
 /* Demo with the same room and guest list, but no one seated yet: for practising seat assignment.
    Check-in statuses stay as they are; only the table assignments are cleared. */
-function demoEmptyTables() {
-  const d = demoData();
+function demoEmptyTables(opts) {
+  const d = demoData(opts);
   for (const g of d.guests) g.table = null;
   return d;
 }
@@ -174,11 +174,11 @@ function loadState() {
   } catch { /* ignore */ }
   return null;
 }
-/* First visit — or a saved event that is still completely empty — starts with the demo guests,
-   none seated yet (Data ▸ Start blank for an empty event). */
+/* First visit — or a saved event that is still completely empty — starts with the demo guests
+   assigned to tables, without plus guests (Data ▸ Start blank for an empty event). */
 const isUntouchedBlank = s => !s.startedBlank && !s.guests.length && !s.items.length && !s.boundaries.length;
 let state = loadState();
-if (!state || isUntouchedBlank(state)) state = demoEmptyTables();
+if (!state || isUntouchedBlank(state)) state = demoData({ plusGuests: false });
 // One-off backfill: demo data saved before guests had an organization.
 // One-off: add the demo entrances to a demo room saved before doors existed.
 if (!state.doorsSeeded) {
@@ -3023,6 +3023,8 @@ $('#menu').addEventListener('click', e => {
   }
   if (a === 'load-demo') replaceState(demoData(), 'Demo loaded: guests assigned to tables');
   if (a === 'load-demo-empty') replaceState(demoEmptyTables(), 'Demo loaded: empty tables, no guest assigned yet');
+  if (a === 'load-demo-noplus') replaceState(demoData({ plusGuests: false }), 'Demo loaded: guests assigned to tables, no plus guests');
+  if (a === 'load-demo-empty-noplus') replaceState(demoEmptyTables({ plusGuests: false }), 'Demo loaded: empty tables, no plus guests');
   if (a === 'clear-all') replaceState(blankData(), 'Blank event — switch to Design to draw the room');
 });
 $('#fileInput').addEventListener('change', async e => {
