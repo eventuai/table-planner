@@ -1483,7 +1483,7 @@ function renderTableLists() {
     <label class="chk tl-rmchk" title="Show each guest's organization (also on the print-out)"><input type="checkbox" data-tlfield="org"${L.fields.org ? ' checked' : ''}>Organization</label>
     <label class="chk tl-rmchk" title="Show each guest's guest ID under the name (also on the print-out)"><input type="checkbox" data-tlfield="id"${L.fields.id ? ' checked' : ''}>Guest ID</label>
     <label class="chk tl-rmchk" title="Show each guest's OIC (also on the print-out)"><input type="checkbox" data-tlfield="oic"${L.fields.oic ? ' checked' : ''}>OIC</label>
-    <label class="chk tl-rmchk" title="Show each guest's dietary instruction (also on the print-out, with a count per table)"><input type="checkbox" data-tlfield="dietary"${L.fields.dietary ? ' checked' : ''}>Dietary</label>
+    <label class="chk tl-rmchk" title="Show each guest's dietary instruction (also on the print-out)"><input type="checkbox" data-tlfield="dietary"${L.fields.dietary ? ' checked' : ''}>Dietary</label>
     <span class="tl-zoomer"><button data-tl="zout" title="Zoom out">−</button><span id="tlZoom">${Math.round(ui.tlView.k * 100)}%</span><button data-tl="zin" title="Zoom in">+</button><button data-tl="fit" title="Fit all lists">Fit</button></span>
     <button class="btn sm tl-printbtn" data-tl="print" title="Print the table lists on A3 (for the hotel)"><svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M5.5 7V2.5h9V7M5.5 14.5h-2a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h13a1 1 0 0 1 1 1v5.5a1 1 0 0 1-1 1h-2"/><path d="M5.5 11.5h9v6h-9z"/></svg>Print ▾</button>` +
     (design ? `<span class="tl-tip">Drag ⠿ to reorder · + combines tables · × hides</span>` : '');
@@ -1562,8 +1562,7 @@ function mapAreaResized(before, keepZoom) {
 /* ---------- printing the table lists (A3, for the hotel) ----------
    The print-out follows the table lists: the same cards, order, rows and hidden lists, and the same
    Organization / Guest ID / Remark / OIC / Dietary choices. Check-in status and times are left out (they
-   mean nothing on paper); absent guests are struck through. With Dietary on, each table ends with a count
-   of its dietary instructions for the kitchen. Everything goes on one A3 page, zoomed to fit.
+   mean nothing on paper); absent guests are struck through. Everything goes on one A3 page, zoomed to fit.
    ⌘/Ctrl+P prints the same page. */
 const PRINT_ORIENTS = { landscape: 'A3 landscape', portrait: 'A3 portrait' };
 function togglePrintMenu(btn) {
@@ -1605,16 +1604,6 @@ function buildPrintArea() {
     }
     return h + '</table>';
   };
-  const dietSum = gs => {
-    const m = new Map();
-    for (const g of gs) {
-      const d = String(g.dietary || '').trim();
-      if (!d || g.status === 'absent') continue;
-      const k = d.toLowerCase(), e = m.get(k) || { label: d, n: 0 };
-      e.n++; m.set(k, e);
-    }
-    return [...m.values()].sort((a, b) => b.n - a.n || natCmp(a.label, b.label)).map(e => `${e.n} × ${esc(e.label)}`).join(' · ');
-  };
   const card = c => {
     const ss = c.tables.map(t => stats.get(t)), multi = c.tables.length > 1;
     const seats = ss.reduce((n, s) => n + s.seats, 0), all = ss.flatMap(s => s.guests);
@@ -1624,8 +1613,6 @@ function buildPrintArea() {
       if (multi) h += `<div class="pr-sub">${esc(tableLabel(t))}<span>${ss[i].guests.filter(g => g.status !== 'absent').length} / ${ss[i].seats}</span></div>`;
       h += names(ss[i]);
     });
-    const d = F.dietary && dietSum(all);
-    if (d) h += `<footer><b>Dietary</b> ${d}</footer>`;
     return h + '</section>';
   };
   const rows = tlRowsOf(cards, L);   // the same rows as on screen

@@ -693,4 +693,3 @@ body.resizing, body.resizing * { user-select: none !important; cursor: var(--res
 .pr-names tr.over td { background: #f2f2f2; }
 .pr-names tr.empty td { height: 4mm; }
 .pr-none { padding: 2mm; color: #555; }
-.pr-card > footer { border-top: 1pt solid #000; padding: 1.2mm 2.5mm; font-size: 10pt; }
