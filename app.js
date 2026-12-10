@@ -227,7 +227,7 @@ const ui = {
   draft: null, dropTarget: null, visibleIds: [], dotPos: new Map(),
   // working list: a scratch list of guests for easy selection
   workSort: { key: null, dir: 1 },
-  workF: { open: false, q: '', terms: [], status: 'all', table: '', org: 'all' }, workVisibleIds: [],
+  workF: { open: false, q: '', terms: [], status: 'all', statuses: [], table: '', org: 'all' }, workVisibleIds: [],
   work: [], workOpen: prefs.workOpen ?? VIEW_DEFAULTS.workOpen, workH: prefs.workH || VIEW_DEFAULTS.workH, workW: prefs.workW || VIEW_DEFAULTS.workW,
   listZoom: Math.min(1, prefs.listZoom || 1), workZoom: Math.min(1, prefs.workZoom || 1),   // guest list / working list zoom (100% at most)
   showTime: prefs.showTime ?? false,   // checked-in time in the guest lists (hidden by default)
@@ -785,15 +785,39 @@ function renderFocusCard() {
 /* While Shift is held, each chip shows what a Shift-click on it would do to the list: −N takes
    its guests away, +N adds them (or brings back a crossed-out chip), no sign = no Shift action. */
 let shiftHeld = false;
-function chipShiftSign(f) {
-  const F = ui.filter;
-  if (F === 'all' || F === 'minus') return LIST_CHIPS.includes(f) ? (ui.fStatuses.includes(f) ? '+' : '−') : '';
+function chipShiftSign(f, F = ui.filter, sts = ui.fStatuses) {
+  if (F === 'all' || F === 'minus') return LIST_CHIPS.includes(f) ? (sts.includes(f) ? '+' : '−') : '';
   if (F === 'followup') return f === 'pending' || f === 'absent' ? (ui.followOmit.includes(f) ? '+' : '−') : '';
-  if (F === 'multi') return LIST_CHIPS.includes(f) ? (ui.fStatuses.includes(f) ? '−' : '+') : '';
+  if (F === 'multi') return LIST_CHIPS.includes(f) ? (sts.includes(f) ? '−' : '+') : '';
   if (LIST_CHIPS.includes(F)) return LIST_CHIPS.includes(f) && f !== F ? '+' : '';   // one status chip on
   return '';
 }
-function setShiftHeld(v) { if (v !== shiftHeld) { shiftHeld = v; renderFilterChips(); } }
+/* A click on status chip f: a plain click shows just that chip; Shift/⌘-click adds it to / takes it
+   out of the chosen chips. From All it strikes the chip out (All − Checked-in − Standby). Shared by
+   the guest list and the working list. */
+function chipClick(F, sts, f, mod) {
+  if (!(mod && LIST_CHIPS.includes(f))) return { filter: f, sts: [] };
+  const toggle = cur => LIST_CHIPS.filter(k => k === f ? !cur.includes(k) : cur.includes(k));
+  if (F === 'all' || F === 'minus') {
+    const next = toggle(F === 'minus' ? sts : []);
+    const filter = !next.length || next.length === LIST_CHIPS.length ? 'all' : 'minus';
+    return { filter, sts: filter === 'minus' ? next : [] };
+  }
+  const next = toggle(F === 'multi' ? sts : LIST_CHIPS.includes(F) ? [F] : []);
+  const filter = !next.length || next.length === LIST_CHIPS.length ? 'all' : next.length === 1 ? next[0] : 'multi';
+  return { filter, sts: filter === 'multi' ? next : [] };
+}
+/* on / struck-out / Shift-hint state of one chip button */
+function paintChip(b, f, F, sts, n, extraMinus = false) {
+  const minus = F === 'minus';
+  b.classList.toggle('on', f === F || (F === 'multi' && sts.includes(f)) || (minus && f === 'all'));
+  b.classList.toggle('minus', (minus && sts.includes(f)) || extraMinus);
+  const sign = shiftHeld ? chipShiftSign(f, F, sts) : '';
+  b.classList.toggle('will-minus', sign === '−');
+  b.classList.toggle('will-plus', sign === '+');
+  b.querySelector('i').textContent = sign + n;
+}
+function setShiftHeld(v) { if (v !== shiftHeld) { shiftHeld = v; renderFilterChips(); renderWorkChips(); } }
 
 function renderFilterChips() {
   const all = listGuests();
@@ -809,13 +833,8 @@ function renderFilterChips() {
   $$('#filterChips [data-filter]').forEach(b => {
     // 'minus' (Shift/⌘-click from All): All stays on, struck-out chips are crossed through
     // in OIC follow-up, Pending / Absent struck out of it are crossed through the same way
-    const f = b.dataset.filter, minus = ui.filter === 'minus';
-    b.classList.toggle('on', f === ui.filter || (ui.filter === 'multi' && ui.fStatuses.includes(f)) || (minus && f === 'all'));
-    b.classList.toggle('minus', (minus && ui.fStatuses.includes(f)) || (ui.filter === 'followup' && ui.followOmit.includes(f)));
-    const sign = shiftHeld ? chipShiftSign(f) : '';
-    b.classList.toggle('will-minus', sign === '−');
-    b.classList.toggle('will-plus', sign === '+');
-    b.querySelector('i').textContent = sign + counts[f];
+    const f = b.dataset.filter;
+    paintChip(b, f, ui.filter, ui.fStatuses, counts[f], ui.filter === 'followup' && ui.followOmit.includes(f));
   });
 }
 
@@ -922,7 +941,8 @@ function sortGuests(gs, { key, dir }) {
 }
 function workMatches(g) {
   const f = ui.workF;
-  if (f.status !== 'all' && chipKey(g) !== f.status) return false;
+  const k = chipKey(g);
+  if (f.status === 'multi' ? !f.statuses.includes(k) : f.status === 'minus' ? f.statuses.includes(k) : f.status !== 'all' && k !== f.status) return false;
   if (f.table && (f.table === '__none' ? !!g.table : g.table !== f.table)) return false;
   if (f.org !== 'all' && (g.org || '') !== f.org) return false;
   return !f.terms.length || matchGuest(g, f.terms);
@@ -936,8 +956,7 @@ function renderWorkFilters(gs, shown) {
   btn.querySelector('span').textContent = on ? `Filtered ${shown.length}/${gs.length}` : 'Filter';
   $('#workFilters').hidden = !f.open || !ui.workOpen;
   if (!f.open) return;
-  const n = st => gs.filter(g => st === 'all' || chipKey(g) === st).length;
-  $$('#workChips [data-wstatus]').forEach(b => { b.classList.toggle('on', b.dataset.wstatus === f.status); b.querySelector('i').textContent = n(b.dataset.wstatus); });
+  renderWorkChips(gs);
   // table + organization choices come from who is in the working list
   const tc = new Map(), oc = new Map();
   for (const g of gs) { tc.set(g.table || '__none', (tc.get(g.table || '__none') || 0) + 1); oc.set(g.org || '', (oc.get(g.org || '') || 0) + 1); }
@@ -955,6 +974,12 @@ function renderWorkFilters(gs, shown) {
   if (document.activeElement !== $('#workSearch')) $('#workSearch').value = f.q;
   $('#workShown').textContent = on ? `${shown.length} of ${gs.length} shown` : '';
   $('#workFClear').hidden = !on;
+}
+const workGuests = () => { const m = gmap(); return ui.work.map(id => m.get(id)).filter(g => g && !listHidden(g)); };
+function renderWorkChips(gs = workGuests()) {
+  if (!ui.workF.open) return;
+  const f = ui.workF, n = st => gs.filter(g => st === 'all' || chipKey(g) === st).length;
+  $$('#workChips [data-wstatus]').forEach(b => paintChip(b, b.dataset.wstatus, f.status, f.statuses, n(b.dataset.wstatus)));
 }
 /* Filter chips / dropdowns (not typing in search) drop selected working-list guests they hide. */
 function workFiltersChanged(trim) {
@@ -989,8 +1014,7 @@ function renderWork() {
   $('#workResizer').hidden = !ui.workOpen;
   $('#workToggle').title = ui.workOpen ? 'Collapse' : 'Expand';
   $('.work-title').title = ui.workOpen ? 'Collapse the working list' : 'Expand the working list';
-  const m = gmap();
-  const gs = ui.work.map(id => m.get(id)).filter(g => g && !listHidden(g));
+  const gs = workGuests();
   let shown = gs.filter(workMatches);
   if (ui.workSort.key) shown = sortGuests(shown, ui.workSort);       // otherwise: the order guests were added
   $$('#workTable th[data-wsort]').forEach(th => {
@@ -2470,10 +2494,16 @@ ws.addEventListener('input', () => {
   workFiltersChanged(false);
 });
 ws.addEventListener('keydown', e => { if (e.key === 'Escape' && ws.value) { e.stopPropagation(); ws.value = ''; ws.dispatchEvent(new Event('input')); } });
-$('#workChips').addEventListener('click', e => { const b = e.target.closest('[data-wstatus]'); if (b) { ui.workF.status = b.dataset.wstatus; workFiltersChanged(true); } });
+$('#workChips').addEventListener('click', e => {
+  const b = e.target.closest('[data-wstatus]');
+  if (!b) return;
+  const f = ui.workF, next = chipClick(f.status, f.statuses, b.dataset.wstatus, e.shiftKey || e.metaKey || e.ctrlKey);
+  f.status = next.filter; f.statuses = next.sts;
+  workFiltersChanged(true);
+});
 $('#workTableF').addEventListener('change', e => { ui.workF.table = e.target.value; workFiltersChanged(true); });
 $('#workOrgF').addEventListener('change', e => { ui.workF.org = e.target.value; workFiltersChanged(true); });
-function clearWorkFilters() { Object.assign(ui.workF, { q: '', terms: [], status: 'all', table: '', org: 'all' }); ws.value = ''; markSearchBox(ws, { regex: false }); workFiltersChanged(false); }
+function clearWorkFilters() { Object.assign(ui.workF, { q: '', terms: [], status: 'all', statuses: [], table: '', org: 'all' }); ws.value = ''; markSearchBox(ws, { regex: false }); workFiltersChanged(false); }
 $('#workFClear').addEventListener('click', clearWorkFilters);
 $('#workTbody').addEventListener('click', e => { if (e.target.closest('[data-wclear]')) clearWorkFilters(); });
 $('#workClear').addEventListener('click', () => {
@@ -2549,20 +2579,8 @@ $('#filterChips').addEventListener('click', e => {
     return;
   }
   ui.followOmit = [];
-  if (mod && LIST_CHIPS.includes(f)) {
-    // Shift/⌘-click a status chip: add it to / take it out of the chosen chips
-    // from All it strikes a chip out (All − Checked-in − Standby pool); otherwise it adds one
-    const toggle = cur => LIST_CHIPS.filter(k => k === f ? !cur.includes(k) : cur.includes(k));
-    if (ui.filter === 'all' || ui.filter === 'minus') {
-      const next = toggle(ui.filter === 'minus' ? ui.fStatuses : []);
-      ui.filter = !next.length || next.length === LIST_CHIPS.length ? 'all' : 'minus';
-      ui.fStatuses = ui.filter === 'minus' ? next : [];
-    } else {
-      const next = toggle(ui.filter === 'multi' ? ui.fStatuses : LIST_CHIPS.includes(ui.filter) ? [ui.filter] : []);
-      ui.filter = !next.length || next.length === LIST_CHIPS.length ? 'all' : next.length === 1 ? next[0] : 'multi';
-      ui.fStatuses = ui.filter === 'multi' ? next : [];
-    }
-  } else { ui.filter = f; ui.fStatuses = []; }
+  const next = chipClick(ui.filter, ui.fStatuses, f, mod);
+  ui.filter = next.filter; ui.fStatuses = next.sts;
   if (ui.filter === 'standby' && ui.focusTable) ui.focusTable = null;
   filtersChanged();
 });
@@ -2976,6 +2994,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Shift') setShiftHeld(
 document.addEventListener('keyup', e => { if (e.key === 'Shift') setShiftHeld(false); });
 window.addEventListener('blur', () => setShiftHeld(false));
 $('#filterChips').addEventListener('pointermove', e => setShiftHeld(e.shiftKey));
+$('#workChips').addEventListener('pointermove', e => setShiftHeld(e.shiftKey));
 
 const clipboardActive = () => !dlg.open && !isTextField(document.activeElement) && document.getSelection().isCollapsed;
 document.addEventListener('copy', e => {

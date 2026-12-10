@@ -187,7 +187,11 @@
           <select id="workTableF" title="Filter the working list by table"></select>
           <select id="workOrgF" title="Filter the working list by organization"></select>
           <div class="chips" id="workChips">
-            <button data-wstatus="all">All <i></i></button><button data-wstatus="arrived">Checked-in <i></i></button><button data-wstatus="pending">Pending <i></i></button><button data-wstatus="absent">Absent <i></i></button><button data-wstatus="standby">Standby <i></i></button>
+            <button data-wstatus="all">All <i></i></button>
+            <button data-wstatus="arrived" title="Shift/⌘-click to add or take away this status"><span class="seat-sw arrived"></span>Checked-in <i></i></button>
+            <button data-wstatus="pending" title="Shift/⌘-click to add or take away this status"><span class="seat-sw pending"></span>Pending <i></i></button>
+            <button data-wstatus="absent" title="Shift/⌘-click to add or take away this status"><span class="seat-sw absent"></span>Absent <i></i></button>
+            <button data-wstatus="standby" title="Standby guests · Shift/⌘-click to add or take away"><span class="seat-sw sb"></span>Standby <i></i></button>
           </div>
           <span class="work-shown" id="workShown"></span>
           <button class="link" id="workFClear">Clear filters</button>
