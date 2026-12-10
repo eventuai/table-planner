@@ -207,6 +207,7 @@ kbd { font: 11px ui-monospace, monospace; border: 1px solid var(--line-2); borde
 .chips button i { font-style: normal; font-size: 11px; color: var(--muted); background: var(--gray-bg); border-radius: 10px; padding: 0 6px; font-variant-numeric: tabular-nums; }
 .chips button.on { background: var(--text); border-color: var(--text); color: #fff; }
 .chips button.on i { background: rgba(255,255,255,.18); color: #fff; }
+.chips button .seat-sw { width: 8px; height: 8px; margin-right: -1px; }
 .chips.sub { padding-top: 0; align-items: center; }
 .chips.sub button { padding: 2px 9px; }
 .chips.sub button.on { background: var(--purple); border-color: var(--purple); }

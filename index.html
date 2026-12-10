@@ -86,11 +86,6 @@
       <span><i class="sw c-blue"></i>Missing &lt; half</span>
       <span><i class="sw c-red"></i>Missing ≥ half</span>
       <span><i class="sw c-none"></i>No guests</span>
-      <span class="sep"></span>
-      <span><i class="seat-sw arrived"></i>Checked-in</span>
-      <span><i class="seat-sw pending"></i>Pending</span>
-      <span><i class="seat-sw absent"></i>Absent</span>
-      <span><i class="seat-sw sb"></i>Standby</span>
     </div>
     <div class="zoom">
       <button id="zoomOut" title="Zoom out">−</button>
@@ -138,10 +133,10 @@
       </div>
       <div class="chips" id="filterChips">
         <button data-filter="all">All <i></i></button>
-        <button data-filter="arrived" title="Shift/⌘-click to add or take away this status">Checked-in <i></i></button>
-        <button data-filter="pending" title="Shift/⌘-click to add or take away this status · in OIC follow-up, Shift/⌘-click leaves these guests out">Pending <i></i></button>
-        <button data-filter="absent" title="Shift/⌘-click to add or take away this status · in OIC follow-up, Shift/⌘-click leaves these guests out">Absent <i></i></button>
-        <button data-filter="standby" title="Unseated standby guests · Shift/⌘-click to add or take away">Standby pool <i></i></button>
+        <button data-filter="arrived" title="Shift/⌘-click to add or take away this status"><span class="seat-sw arrived"></span>Checked-in <i></i></button>
+        <button data-filter="pending" title="Shift/⌘-click to add or take away this status · in OIC follow-up, Shift/⌘-click leaves these guests out"><span class="seat-sw pending"></span>Pending <i></i></button>
+        <button data-filter="absent" title="Shift/⌘-click to add or take away this status · in OIC follow-up, Shift/⌘-click leaves these guests out"><span class="seat-sw absent"></span>Absent <i></i></button>
+        <button data-filter="standby" title="Unseated standby guests · Shift/⌘-click to add or take away"><span class="seat-sw sb"></span>Standby pool <i></i></button>
         <button data-filter="followup" title="Pending + absent guests grouped by OIC · Shift/⌘-click Pending or Absent to leave those guests out">OIC follow-up <i></i></button>
       </div>
       <div class="chips sub" id="groupChips" hidden></div>
