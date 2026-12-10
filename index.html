@@ -37,7 +37,7 @@
         <button data-act="export-json">Export project (JSON)</button>
         <button data-act="import-json">Import project (JSON)…</button>
         <hr>
-        <button data-act="load-demo-empty" title="Sample gala with every table empty: all guests unseated and pending (Undo brings back your event)">Load demo: empty tables</button>
+        <button data-act="load-demo-empty" title="Sample gala with every table empty: no guest assigned a table, check-in statuses kept (Undo brings back your event)">Load demo: empty tables</button>
         <button data-act="load-demo" title="Sample gala with guests assigned to tables and checked in (Undo brings back your event)">Load demo: guests assigned</button>
         <button data-act="clear-all" class="danger">Start blank</button>
       </div>
@@ -134,21 +134,22 @@
           <button class="btn icon sm" id="clearFocus" title="Show all tables" hidden>✕</button>
         </div>
         <select id="orgFilter" title="Filter by organization"></select>
+        <select id="remarkFilter" title="Filter by remark"></select>
       </div>
       <div class="chips" id="filterChips">
         <button data-filter="all">All <i></i></button>
         <button data-filter="arrived" title="Shift/⌘-click to add or take away this status">Checked-in <i></i></button>
-        <button data-filter="pending" title="Shift/⌘-click to add or take away this status">Pending <i></i></button>
-        <button data-filter="absent" title="Shift/⌘-click to add or take away this status">Absent <i></i></button>
+        <button data-filter="pending" title="Shift/⌘-click to add or take away this status · in OIC follow-up, Shift/⌘-click leaves these guests out">Pending <i></i></button>
+        <button data-filter="absent" title="Shift/⌘-click to add or take away this status · in OIC follow-up, Shift/⌘-click leaves these guests out">Absent <i></i></button>
         <button data-filter="standby" title="Unseated standby guests · Shift/⌘-click to add or take away">Standby pool <i></i></button>
-        <button data-filter="followup" title="Pending + absent guests grouped by OIC">OIC follow-up <i></i></button>
+        <button data-filter="followup" title="Pending + absent guests grouped by OIC · Shift/⌘-click Pending or Absent to leave those guests out">OIC follow-up <i></i></button>
       </div>
       <div class="chips sub" id="groupChips" hidden></div>
 
       <div class="actionbar" id="actionbar">
-        <select class="btn sm" id="remarkSelect" title="Select every guest with a remark"></select>
         <span class="sel-count" id="selCount"></span>
         <select class="btn sm" id="bulkMove" data-need-sel></select>
+        <label class="show-time-toggle" title="Show the time each guest checked in"><input type="checkbox" id="showTimeToggle"> Show checked-in time</label>
         <span class="grow"></span>
       </div>
 

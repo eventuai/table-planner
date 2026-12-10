@@ -41,9 +41,11 @@ function demoData() {
   const OICS = ['Alice Tan', 'Ben Wong', 'Carmen Lee', 'David Chan', 'Eva Ng', 'Frank Ho'];
   const ORGS = ['Harbour Bank', 'Pearl Technologies', 'Lion Rock Media', 'Victoria Insurance', 'Peak Properties', 'Jade & Partners LLP', 'Sunrise Medical', 'Kowloon Logistics', 'Golden Bay Hotels', 'City University'];
   const r2 = rng(99);   // separate stream so names / statuses match earlier demo data
-  const REMARKS = ['Vegetarian', 'Wheelchair access', 'Halal', 'Speaker', 'No seafood', 'Press', 'Vegetarian, Wheelchair access', 'Needs parking', 'VIP host', 'Plus-one TBC'];
-  const r3 = rng(123);
-  const remarkFor = () => r3() < 0.16 ? REMARKS[Math.floor(r3() * REMARKS.length)] : '';
+  // Every guest has a remark: the group used to plan who sits together. Each table's guests mostly
+  // share one group (VIP 1, VIP 2, T1, T2…), with a few mixed in from other groups.
+  const GROUPS = ['VIP Host', 'VIP Sponsor', 'Client', 'Client', 'Partner', 'Sponsor', 'Media', 'Supplier', 'Board', 'Government', 'Speaker', 'Alumni', 'Client', 'Partner', 'Sponsor', 'Community'];
+  const r3 = rng(321);   // separate stream so names / statuses stay as before
+  const remarkFor = ti => ti == null || r3() < 0.12 ? GROUPS[2 + Math.floor(r3() * (GROUPS.length - 2))] : GROUPS[ti % GROUPS.length];
   const orgFor = ti => r2() < 0.75 ? ORGS[ti % ORGS.length] : ORGS[Math.floor(r2() * ORGS.length)];
   const used = new Set();
   const name = () => { let n; do n = `${pick(FIRST)} ${pick(LAST)}`; while (used.has(n)); used.add(n); return n; };
@@ -72,21 +74,22 @@ function demoData() {
     for (let k = 0; k < count; k++) {
       const arrived = p === 1 || r() < p;
       const status = arrived ? 'arrived' : (r() < 0.3 ? 'absent' : 'pending');
-      guests.push({ id: gid(), name: name(), org: orgFor(ti), remark: remarkFor(), table: t.id, oic: r() < 0.8 ? oic : pick(OICS), status, type: 'guest', checkedInAt: arrived ? +t0 + Math.floor(r() * 80) * 60000 : null });
+      guests.push({ id: gid(), name: name(), org: orgFor(ti), remark: remarkFor(ti), table: t.id, oic: r() < 0.8 ? oic : pick(OICS), status, type: 'guest', checkedInAt: arrived ? +t0 + Math.floor(r() * 80) * 60000 : null });
     }
   });
-  for (let k = 0; k < 4; k++) guests.push({ id: gid(), name: name(), org: orgFor(k * 3), table: null, oic: pick(OICS), status: 'pending', type: 'guest', checkedInAt: null });
+  for (let k = 0; k < 4; k++) guests.push({ id: gid(), name: name(), org: orgFor(k * 3), remark: remarkFor(null), table: null, oic: pick(OICS), status: 'pending', type: 'guest', checkedInAt: null });
   let si = 1;
   for (const [pool, c] of [['PA', 8], ['FOHK', 6], ['Staff', 4]]) {
     for (let k = 0; k < c; k++) guests.push({ id: `S${String(si++).padStart(3, '0')}`, name: name(), org: pool === 'Staff' ? 'Event Team' : '', remark: pool, table: null, oic: pick(OICS), status: 'standby', type: 'standby', checkedInAt: null });
   }
   items.push(...demoDoors(boundaries));
-  return { eventName: 'Annual Gala Dinner 2026', boundaries, items, guests, doorsSeeded: true };
+  return { eventName: 'Annual Gala Dinner 2026', boundaries, items, guests, doorsSeeded: true, remarksSeeded: true };
 }
-/* Demo with the same room and guest list, but no one seated yet and no check-ins: for practising seat assignment. */
+/* Demo with the same room and guest list, but no one seated yet: for practising seat assignment.
+   Check-in statuses stay as they are; only the table assignments are cleared. */
 function demoEmptyTables() {
   const d = demoData();
-  for (const g of d.guests) if (g.type === 'guest') { g.table = null; g.status = 'pending'; g.checkedInAt = null; }
+  for (const g of d.guests) g.table = null;
   return d;
 }
 /* There are no standby groups any more: an old group value becomes the remark
@@ -132,6 +135,17 @@ if (!state.guests.some(g => 'remark' in g)) {
   for (const g of state.guests) { const d = demo.get(g.id); g.remark = d && d.name === g.name ? (d.remark || '') : ''; }
 }
 migrateGroups(state.guests);
+// One-off: demo guests saved when only a few had a remark get their group remark. A remark that
+// isn't one of the old sample remarks was typed by someone, so it is kept.
+if (!state.remarksSeeded) {
+  state.remarksSeeded = true;
+  const OLD = new Set(['', 'vegetarian', 'wheelchair access', 'halal', 'speaker', 'no seafood', 'press', 'vegetarian, wheelchair access', 'needs parking', 'vip host', 'plus-one tbc']);
+  const demo = new Map(demoData().guests.map(g => [g.id, g]));
+  for (const g of state.guests) {
+    const d = demo.get(g.id);
+    if (d && d.name === g.name && OLD.has(String(g.remark || '').trim().toLowerCase())) g.remark = d.remark;
+  }
+}
 if (!state.guests.some(g => 'org' in g)) {
   const demo = new Map(demoData().guests.map(g => [g.id, g]));
   for (const g of state.guests) { const d = demo.get(g.id); g.org = d && d.name === g.name ? d.org : ''; }
@@ -147,17 +161,19 @@ const ui = {
   focusTable: null,       // table id | '__none' | null — filters list + paste target
   focusMore: [],
   fStatuses: [],          // chips chosen together (filter === 'multi') or struck out of All (filter === 'minus')
+  followOmit: [],         // OIC follow-up: 'pending' / 'absent' struck out with Shift/⌘-click (never both)
   hintHidden: !prefs.tipsShown,     // map tips are hidden until shown with ? in the zoom bar (× hides them again)          // extra chosen tables (Shift/⌘-click on the map); focusTable is the first
   sel: new Set(), anchor: null,
   clip: null,             // { mode: 'copy' | 'cut', ids, tsv }
   view: { x: 0, y: 0, k: 1 },
-  tab: 'guests', filter: 'all', group: 'all', org: 'all', query: '', terms: [],
+  tab: 'guests', filter: 'all', group: 'all', org: 'all', remark: 'all', query: '', terms: [],
   sort: { key: 'id', dir: 1 },
   draft: null, dropTarget: null, visibleIds: [], dotPos: new Map(),
   // working list: a scratch list of guests for easy selection
   workSort: { key: null, dir: 1 },
   workF: { open: false, q: '', terms: [], status: 'all', table: '', org: 'all' }, workVisibleIds: [],
   work: [], workOpen: prefs.workOpen ?? VIEW_DEFAULTS.workOpen, workH: prefs.workH || VIEW_DEFAULTS.workH, workW: prefs.workW || VIEW_DEFAULTS.workW, workMap: prefs.workMap ?? true,
+  showTime: prefs.showTime ?? false,   // checked-in time in the guest lists (hidden by default)
   tlOpen: prefs.tlOpen ?? VIEW_DEFAULTS.tlOpen, tlH: prefs.tlH || defaultTlH(),   // table lists under the map
   tlView: { set: false, x: 12, y: 12, k: 1 },              // pan / zoom of the table lists canvas
   tlOrder: [],            // guest ids in the order the table lists show them (Shift+click ranges)
@@ -171,7 +187,7 @@ function save() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => { try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch { /* quota */ } }, 150);
 }
-const savePrefs = () => localStorage.setItem(PREF_KEY, JSON.stringify({ mode: ui.mode, split: ui.split, workOpen: ui.workOpen, workH: ui.workH, workW: ui.workW, workMap: ui.workMap, tipsShown: !ui.hintHidden, tlOpen: ui.tlOpen, tlH: ui.tlH }));
+const savePrefs = () => localStorage.setItem(PREF_KEY, JSON.stringify({ mode: ui.mode, split: ui.split, workOpen: ui.workOpen, workH: ui.workH, workW: ui.workW, workMap: ui.workMap, showTime: ui.showTime, tipsShown: !ui.hintHidden, tlOpen: ui.tlOpen, tlH: ui.tlH }));
 const saveWork = () => localStorage.setItem(WORK_KEY, JSON.stringify(ui.work));
 
 function pushUndo() {
@@ -231,15 +247,9 @@ function remarkIndex() {
   }
   return [...m.entries()].sort((a, b) => natCmp(a[1].label, b[1].label));
 }
-function selectByRemark(key, additive) {
-  const ids = state.guests.filter(g => key === '__any' ? remarkValues(g).length : remarkValues(g).some(t => t.toLowerCase() === key)).map(g => g.id);
-  if (!additive) ui.sel = new Set(ids); else ids.forEach(id => ui.sel.add(id));
-  ui.anchor = ids[0] || null;
-  syncSelection(true);
-  const label = key === '__any' ? 'any remark' : `remark “${remarkIndex().find(([k]) => k === key)?.[1].label || key}”`;
-  const vis = new Set(ui.visibleIds), hidden = ids.filter(id => !vis.has(id)).length;
-  toast(`Selected ${plural(ids.length, 'guest')} with ${label}${hidden ? ` · ${hidden} hidden by the list filters` : ''}`);
-}
+/* Remark filter: 'all' | '__any' (has a remark) | '__none' (no remark) | lower-case remark. */
+const remarkMatch = (g, key) => key === '__any' ? remarkValues(g).length > 0
+  : key === '__none' ? !remarkValues(g).length : remarkValues(g).some(t => t.toLowerCase() === key);
 /* Search text → terms.
    Plain text: words split on spaces; every word must appear somewhere (case-insensitive).
    Text starting with // : the rest is a case-insensitive regular expression, tested against
@@ -278,6 +288,8 @@ const LIST_CHIPS = ['arrived', 'pending', 'absent', 'standby'];
 const inPool = (g, grp = ui.group) => g.type === 'standby' && !g.table && (grp === 'all' || poolKey(g) === grp);
 const chipMatch = (g, k, grp) => k === 'standby' ? inPool(g, grp) : g.status === k;
 
+const inFollowup = g => g.type !== 'standby' && g.status !== 'arrived' && !ui.followOmit.includes(g.status);
+
 function visibleGuests() {
   let gs = state.guests;
   const f = ui.focusTable;
@@ -288,9 +300,10 @@ function visibleGuests() {
     case 'standby': gs = gs.filter(g => inPool(g)); break;
     case 'multi': gs = gs.filter(g => ui.fStatuses.some(k => chipMatch(g, k))); break;          // several chips (Shift/⌘-click)
     case 'minus': gs = gs.filter(g => !ui.fStatuses.some(k => chipMatch(g, k, 'all'))); break;  // All with chips struck out
-    case 'followup': gs = gs.filter(g => g.type !== 'standby' && g.status !== 'arrived'); break;
+    case 'followup': gs = gs.filter(inFollowup); break;
   }
   if (ui.org !== 'all') gs = gs.filter(g => (g.org || '') === ui.org);
+  if (ui.remark !== 'all') gs = gs.filter(g => remarkMatch(g, ui.remark));
   if (ui.terms.length) gs = gs.filter(g => matchGuest(g, ui.terms));
   gs = sortGuests(gs, ui.sort);
   if (ui.filter === 'followup') gs.sort((a, b) => natCmp(a.oic || '￿', b.oic || '￿'));
@@ -640,7 +653,20 @@ function renderFocusCard() {
 }
 
 /* ---------- list filters ---------- */
-function renderFilters() {
+/* While Shift is held, each chip shows what a Shift-click on it would do to the list: −N takes
+   its guests away, +N adds them (or brings back a crossed-out chip), no sign = no Shift action. */
+let shiftHeld = false;
+function chipShiftSign(f) {
+  const F = ui.filter;
+  if (F === 'all' || F === 'minus') return LIST_CHIPS.includes(f) ? (ui.fStatuses.includes(f) ? '+' : '−') : '';
+  if (F === 'followup') return f === 'pending' || f === 'absent' ? (ui.followOmit.includes(f) ? '+' : '−') : '';
+  if (F === 'multi') return LIST_CHIPS.includes(f) ? (ui.fStatuses.includes(f) ? '−' : '+') : '';
+  if (LIST_CHIPS.includes(F)) return LIST_CHIPS.includes(f) && f !== F ? '+' : '';   // one status chip on
+  return '';
+}
+function setShiftHeld(v) { if (v !== shiftHeld) { shiftHeld = v; renderFilterChips(); } }
+
+function renderFilterChips() {
   const all = state.guests;
   const count = f => all.filter(f).length;
   const counts = {
@@ -648,16 +674,25 @@ function renderFilters() {
     arrived: count(g => g.status === 'arrived'),
     pending: count(g => g.status === 'pending'),
     absent: count(g => g.status === 'absent'),
-    followup: count(g => g.type !== 'standby' && g.status !== 'arrived'),
+    followup: count(inFollowup),
     standby: count(g => g.type === 'standby' && !g.table),
   };
   $$('#filterChips [data-filter]').forEach(b => {
     // 'minus' (Shift/⌘-click from All): All stays on, struck-out chips are crossed through
+    // in OIC follow-up, Pending / Absent struck out of it are crossed through the same way
     const f = b.dataset.filter, minus = ui.filter === 'minus';
     b.classList.toggle('on', f === ui.filter || (ui.filter === 'multi' && ui.fStatuses.includes(f)) || (minus && f === 'all'));
-    b.classList.toggle('minus', minus && ui.fStatuses.includes(f));
-    b.querySelector('i').textContent = counts[b.dataset.filter];
+    b.classList.toggle('minus', (minus && ui.fStatuses.includes(f)) || (ui.filter === 'followup' && ui.followOmit.includes(f)));
+    const sign = shiftHeld ? chipShiftSign(f) : '';
+    b.classList.toggle('will-minus', sign === '−');
+    b.classList.toggle('will-plus', sign === '+');
+    b.querySelector('i').textContent = sign + counts[f];
   });
+}
+
+function renderFilters() {
+  const all = state.guests;
+  renderFilterChips();
 
   const gc = $('#groupChips');
   gc.hidden = !(ui.filter === 'standby' || (ui.filter === 'multi' && ui.fStatuses.includes('standby')));
@@ -686,6 +721,15 @@ function renderFilters() {
     (orgCounts.has('') ? `<option value="">— No organization — (${orgCounts.get('')})</option>` : '');
   of.value = ui.org;
   of.classList.toggle('active', ui.org !== 'all');
+
+  const rIdx = remarkIndex(), anyN = all.filter(g => remarkValues(g).length).length;
+  if (ui.remark !== 'all' && !['__any', '__none'].includes(ui.remark) && !rIdx.some(([k]) => k === ui.remark)) ui.remark = 'all';
+  const rf = $('#remarkFilter');
+  rf.innerHTML = `<option value="all">All remarks</option>` + (anyN ? `<option value="__any">Any remark (${anyN})</option>` : '') +
+    rIdx.map(([k, v]) => `<option value="${esc(k)}">${esc(v.label)} (${v.n})</option>`).join('') +
+    (all.length > anyN ? `<option value="__none">— No remark — (${all.length - anyN})</option>` : '');
+  rf.value = ui.remark;
+  rf.classList.toggle('active', ui.remark !== 'all');
   $('#clearFocus').hidden = !ui.focusTable;
 }
 
@@ -876,7 +920,8 @@ function renderList() {
       lastOic = g.oic || '';
       const grp = rows.filter(x => (x.oic || '') === lastOic);
       const p = grp.filter(x => x.status === 'pending').length, a = grp.filter(x => x.status === 'absent').length;
-      h += `<tr class="grouprow"><td colspan="8"><b>OIC: ${esc(lastOic || 'Not assigned')}</b><span>${p} pending · ${a} absent</span><button class="link" data-oic-select="${esc(lastOic)}">Select ${grp.length}</button></td></tr>`;
+      const parts = [!ui.followOmit.includes('pending') && `${p} pending`, !ui.followOmit.includes('absent') && `${a} absent`].filter(Boolean).join(' · ');
+      h += `<tr class="grouprow"><td colspan="8"><b>OIC: ${esc(lastOic || 'Not assigned')}</b><span>${parts}</span><button class="link" data-oic-select="${esc(lastOic)}">Select ${grp.length}</button></td></tr>`;
     }
     h += rowHTML(g, opts, cutSet, workSet, false);
   }
@@ -922,17 +967,13 @@ function renderActions() {
   const sc = $('#selCount');
   const vis = new Set(ui.visibleIds);
   const hidden = [...ui.sel].filter(id => !vis.has(id)).length;
-  sc.textContent = n ? `${n} selected${hidden ? ` · ${hidden} not in list` : ''}` : 'None selected';
+  // selected guests the list hides are easy to act on by mistake, so that part is in red
+  sc.innerHTML = n ? `${n} selected${hidden ? ` <span class="hidden-sel">· ${hidden} not in list</span>` : ''}` : 'None selected';
   sc.title = hidden ? `${hidden} selected guest${hidden === 1 ? ' is' : 's are'} hidden by the current filter / search / table` : '';
   sc.classList.toggle('has', !!n);
   $$('#actionbar [data-need-sel]').forEach(b => { b.disabled = !n; });
   $('#listWrap').classList.toggle('show-ctx', !!ui.clip);
   $('#workPanel').classList.toggle('show-ctx', !!ui.clip);
-  const rs = $('#remarkSelect'), rIdx = remarkIndex();
-  const anyN = state.guests.filter(g => remarkValues(g).length).length;
-  rs.innerHTML = `<option value="">Select by remark…</option>` + (rIdx.length
-    ? `<option value="__any">Any remark (${anyN})</option>` + rIdx.map(([k, v]) => `<option value="${esc(k)}">${esc(v.label)} (${v.n})</option>`).join('')
-    : `<option value="" disabled>No remarks yet</option>`);
   $('#bulkMove').innerHTML = `<option value="">Move to…</option><option value="__none">Unassigned</option>` +
     tableOptionList().map(o => `<option value="${o.id}">${esc(o.text)}</option>`).join('');
 }
@@ -2164,6 +2205,9 @@ $('#workClear').addEventListener('click', () => {
   toast(`Cleared working list (${plural(n, 'guest')})`, { action: ['Undo', restore] });
 });
 $('#workMapToggle').addEventListener('change', e => { ui.workMap = e.target.checked; savePrefs(); renderMapSoon(); });
+const applyShowTime = () => { $('#showTimeToggle').checked = ui.showTime; $('#guestsView').classList.toggle('show-time', ui.showTime); };
+$('#showTimeToggle').addEventListener('change', e => { ui.showTime = e.target.checked; savePrefs(); applyShowTime(); });
+applyShowTime();
 $('#ckWork').addEventListener('change', e => {
   ui.lastList = 'work';
   ui.workVisibleIds.forEach(id => e.target.checked ? ui.sel.add(id) : ui.sel.delete(id));
@@ -2220,8 +2264,16 @@ search.addEventListener('keydown', e => {
 $('#filterChips').addEventListener('click', e => {
   const b = e.target.closest('[data-filter]');
   if (!b) return;
-  const f = b.dataset.filter;
-  if ((e.shiftKey || e.metaKey || e.ctrlKey) && LIST_CHIPS.includes(f)) {
+  const f = b.dataset.filter, mod = e.shiftKey || e.metaKey || e.ctrlKey;
+  if (mod && ui.filter === 'followup' && (f === 'pending' || f === 'absent')) {
+    // OIC follow-up: strike Pending or Absent out of it (or bring it back). It always keeps one of
+    // them: striking out the second one brings the first back.
+    ui.followOmit = ui.followOmit.includes(f) ? ui.followOmit.filter(k => k !== f) : [f];
+    filtersChanged();
+    return;
+  }
+  ui.followOmit = [];
+  if (mod && LIST_CHIPS.includes(f)) {
     // Shift/⌘-click a status chip: add it to / take it out of the chosen chips
     // from All it strikes a chip out (All − Checked-in − Standby pool); otherwise it adds one
     const toggle = cur => LIST_CHIPS.filter(k => k === f ? !cur.includes(k) : cur.includes(k));
@@ -2244,6 +2296,7 @@ $('#groupChips').addEventListener('click', e => {
 });
 $('#tableFilter').addEventListener('change', e => setFocus(e.target.value || null));
 $('#orgFilter').addEventListener('change', e => { ui.org = e.target.value; filtersChanged(); });
+$('#remarkFilter').addEventListener('change', e => { ui.remark = e.target.value; filtersChanged(); });
 $('#clearFocus').addEventListener('click', () => setFocus(null));
 function toggleHint(hide = !ui.hintHidden) { ui.hintHidden = hide; savePrefs(); renderToolbar(); }
 $('#mapHint').addEventListener('click', e => { if (e.target.closest('[data-hint="hide"]')) toggleHint(true); });
@@ -2276,7 +2329,6 @@ $('#summaryTable').addEventListener('dblclick', e => {
 });
 
 /* action bar */
-$('#remarkSelect').addEventListener('change', e => { const v = e.target.value; e.target.value = ''; if (v) selectByRemark(v, false); });
 $('#bulkMove').addEventListener('change', e => { if (e.target.value) moveGuests([...ui.sel], e.target.value); e.target.value = ''; });
 // which list the mouse is over, for the A (select all) shortcut
 $('#guestsView').addEventListener('mouseover', e => {
@@ -2582,6 +2634,12 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('keyup', e => { if (e.key === ' ') { spaceDown = false; svg.classList.remove('space'); } });
 window.addEventListener('blur', () => { spaceDown = false; svg.classList.remove('space'); });
+// Shift held: chips that a Shift-click would take away show −N. keyup is lost if Shift is let go
+// in another window, so blur clears it and moving over the chips re-reads it.
+document.addEventListener('keydown', e => { if (e.key === 'Shift') setShiftHeld(true); });
+document.addEventListener('keyup', e => { if (e.key === 'Shift') setShiftHeld(false); });
+window.addEventListener('blur', () => setShiftHeld(false));
+$('#filterChips').addEventListener('pointermove', e => setShiftHeld(e.shiftKey));
 
 const clipboardActive = () => !dlg.open && !isTextField(document.activeElement) && document.getSelection().isCollapsed;
 document.addEventListener('copy', e => {
@@ -2627,7 +2685,7 @@ $('#menu').addEventListener('click', e => {
     fi.click();
   }
   if (a === 'load-demo') replaceState(demoData(), 'Demo loaded: guests assigned to tables');
-  if (a === 'load-demo-empty') replaceState(demoEmptyTables(), 'Demo loaded: empty tables, guests not yet seated');
+  if (a === 'load-demo-empty') replaceState(demoEmptyTables(), 'Demo loaded: empty tables, no guest assigned yet');
   if (a === 'clear-all') replaceState(blankData(), 'Blank event — switch to Design to draw the room');
 });
 $('#fileInput').addEventListener('change', async e => {
