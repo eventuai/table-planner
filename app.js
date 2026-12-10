@@ -250,9 +250,10 @@ function save() {
 const savePrefs = () => localStorage.setItem(PREF_KEY, JSON.stringify({ mode: ui.mode, split: ui.split, workOpen: ui.workOpen, workH: ui.workH, workW: ui.workW, showTime: ui.showTime, listZoom: ui.listZoom, workZoom: ui.workZoom, tipsShown: !ui.hintHidden, tlOpen: ui.tlOpen, tlH: ui.tlH }));
 const saveWork = () => localStorage.setItem(WORK_KEY, JSON.stringify(ui.work));
 
-/* Undo / redo steps are { state, sel }: a data change keeps the whole event (state) and the selection
-   before it; a selection change (click, lasso, select all, deselect…) keeps only the selection before it
-   (state: null). Selection changes are recorded once they settle, so a lasso drag or a quick run of
+/* Undo / redo steps are { state, sel, work }: a data change keeps the whole event (state), the selection
+   and the working list before it; a working-list change (add, remove, clear) keeps the working list and
+   the selection (state: null); a selection change (click, lasso, select all, deselect…) keeps only the
+   selection before it (state: null, no work). Selection changes are recorded once they settle, so a lasso drag or a quick run of
    clicks is one step. */
 let selMark = [];          // the selection as the history last saw it
 let selTimer = 0;
@@ -278,18 +279,25 @@ function noteSel() {
 }
 function pushUndo() {
   flushSel();
-  pushHist({ state: snapshot(), sel: [...ui.sel] });
+  pushHist({ state: snapshot(), sel: [...ui.sel], work: [...ui.work] });
+}
+function pushWorkUndo() {
+  flushSel();
+  pushHist({ state: null, sel: [...ui.sel], work: [...ui.work] });
 }
 function restoreHist(from, to) {
   flushSel();
   if (!from.length) return false;
   const e = from.pop();
-  to.push({ state: e.state === null ? null : snapshot(), sel: [...ui.sel] });
+  to.push({ state: e.state === null ? null : snapshot(), sel: [...ui.sel], ...(e.work ? { work: [...ui.work] } : {}) });
   if (e.state !== null) state = JSON.parse(e.state);
+  if (e.work) { ui.work = [...e.work]; saveWork(); }
   const ids = new Set(state.guests.map(g => g.id));
   ui.sel = new Set(e.sel.filter(id => ids.has(id)));
   selMark = [...ui.sel];
-  if (e.state === null) { syncSelection(); renderToolbar(); } else afterChange();
+  if (e.state !== null) afterChange();
+  else if (e.work) render();
+  else { syncSelection(); renderToolbar(); }
   return true;
 }
 function undo() { if (!restoreHist(hist.undo, hist.redo)) toast('Nothing to undo'); }
@@ -1506,29 +1514,28 @@ function mapAreaResized(before, keepZoom) {
 }
 
 /* ---------- working list actions ---------- */
-function workSnapshot() { const prev = [...ui.work]; return () => { ui.work = prev; saveWork(); render(); }; }
 function addToWork(ids, what = 'guests') {
   const have = new Set(ui.work);
   const add = ids.filter(id => !have.has(id) && guestById(id));
   if (!ids.length) return toast('Nothing to add');
   if (!add.length) return toast(`All ${plural(ids.length, 'guest')} already in the working list`);
-  const restore = workSnapshot();
+  pushWorkUndo();
   ui.work.push(...add);
   saveWork();
   if (!ui.workOpen) { ui.workOpen = true; savePrefs(); }
   render();
   const dup = ids.length - add.length;
-  toast(`Added ${plural(add.length, 'guest')} (${what}) to working list${dup ? ` · ${dup} already there` : ''}`, { action: ['Undo', restore] });
+  toast(`Added ${plural(add.length, 'guest')} (${what}) to working list${dup ? ` · ${dup} already there` : ''}`, { undo: true });
 }
 function removeFromWork(ids) {
   const rm = new Set(ids);
   const n = ui.work.filter(id => rm.has(id)).length;
   if (!n) return;
-  const restore = workSnapshot();
+  pushWorkUndo();
   ui.work = ui.work.filter(id => !rm.has(id));
   saveWork();
   render();
-  toast(`Removed ${plural(n, 'guest')} from working list (not deleted)`, { action: ['Undo', restore] });
+  toast(`Removed ${plural(n, 'guest')} from working list (not deleted)`, { undo: true });
 }
 
 /* =====================================================================
@@ -1656,8 +1663,12 @@ function pasteInternal(target = ui.lastList) {
   const tid = ui.focusTable === '__none' ? null : ui.focusTable;
   if (clip.mode === 'cut') {
     ui.clip = null;
-    if (clip.source === 'work') { ui.work = ui.work.filter(id => !ids.includes(id)); saveWork(); }   // cut out of the Working list
+    const last = hist.undo[hist.undo.length - 1];
     moveGuests(ids, tid);
+    if (clip.source === 'work') {   // cut out of the Working list, in the same undo step as the move
+      if (hist.undo[hist.undo.length - 1] === last) pushWorkUndo();   // nothing moved: the cut is its own step
+      ui.work = ui.work.filter(id => !ids.includes(id)); saveWork(); renderWork();
+    }
     ui.sel = new Set(ids);
     syncSelection(true);
     return;
@@ -2507,9 +2518,11 @@ function clearWorkFilters() { Object.assign(ui.workF, { q: '', terms: [], status
 $('#workFClear').addEventListener('click', clearWorkFilters);
 $('#workTbody').addEventListener('click', e => { if (e.target.closest('[data-wclear]')) clearWorkFilters(); });
 $('#workClear').addEventListener('click', () => {
-  const n = ui.work.length, restore = workSnapshot();
+  const n = ui.work.length;
+  if (!n) return;
+  pushWorkUndo();
   ui.work = []; saveWork(); render();
-  toast(`Cleared working list (${plural(n, 'guest')})`, { action: ['Undo', restore] });
+  toast(`Cleared working list (${plural(n, 'guest')})`, { undo: true });
 });
 const applyShowTime = () => { $('#showTimeToggle').checked = ui.showTime; $('#guestsView').classList.toggle('show-time', ui.showTime); };
 $('#showTimeToggle').addEventListener('change', e => { ui.showTime = e.target.checked; savePrefs(); applyShowTime(); });
