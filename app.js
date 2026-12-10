@@ -2883,10 +2883,24 @@ const dlg = $('#guestDlg'), form = $('#guestForm');
 const isTextField = el => !!el && (el.isContentEditable || el.tagName === 'TEXTAREA' ||
   (el.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'file'].includes(el.type)));
 const isFormField = el => isTextField(el) || el?.tagName === 'SELECT';
+// The key a shortcut means. With another input method on (Chinese / Japanese IME, a Cyrillic or
+// Greek layout…) e.key is 'Process', a full-width '／' or a letter like 'ф', so fall back to the
+// physical key. A plain ASCII e.key is kept, so Dvorak and other Latin layouts still match by letter.
+const CODE_KEYS = { Space: ' ', Slash: '/', Escape: 'Escape', Enter: 'Enter', Backspace: 'Backspace', Delete: 'Delete' };
+const shortcutKey = e => {
+  const k = e.key || '';
+  if (k.length > 1 && k !== 'Process' && k !== 'Unidentified') return k;     // named keys: Escape, ArrowUp, Shift…
+  if (k.length === 1 && k.charCodeAt(0) < 128) return k;
+  const c = e.code || '';
+  if (/^Key[A-Z]$/.test(c)) return e.shiftKey ? c[3] : c[3].toLowerCase();
+  if (/^Digit\d$/.test(c)) return c[5];
+  return CODE_KEYS[c] || k;
+};
 
 document.addEventListener('keydown', e => {
   if (dlg.open) return;
-  const t = e.target, mod = e.metaKey || e.ctrlKey, k = e.key;
+  const t = e.target, mod = e.metaKey || e.ctrlKey, k = shortcutKey(e);
+  if (e.isComposing && isTextField(t)) return;     // Esc / Enter while picking IME candidates belong to the IME
   if (k === ' ' && !isFormField(t)) {
     e.preventDefault();
     if (!spaceDown) { spaceDown = true; svg.classList.add('space'); tlGridEl.classList.add('space'); }
@@ -2955,7 +2969,7 @@ document.addEventListener('keydown', e => {
     }
   }
 });
-document.addEventListener('keyup', e => { if (e.key === ' ') { spaceDown = false; svg.classList.remove('space'); tlGridEl.classList.remove('space'); } });
+document.addEventListener('keyup', e => { if (shortcutKey(e) === ' ') { spaceDown = false; svg.classList.remove('space'); tlGridEl.classList.remove('space'); } });
 window.addEventListener('blur', () => { spaceDown = false; svg.classList.remove('space'); tlGridEl.classList.remove('space'); });
 // Shift held: chips that a Shift-click would take away show −N. keyup is lost if Shift is let go
 // in another window, so blur clears it and moving over the chips re-reads it.
