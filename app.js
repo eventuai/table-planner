@@ -2762,10 +2762,15 @@ function toggleHint(hide = !ui.hintHidden) { ui.hintHidden = hide; savePrefs(); 
 $('#mapHint').addEventListener('click', e => { if (e.target.closest('[data-hint="hide"]')) toggleHint(true); });
 $('#hintToggle').addEventListener('click', () => toggleHint());
 /* Reset view: everything looks as on a first visit — default split / panel sizes, no search, filters,
-   chips, selection or sorting, list zoom 100%, checked-in time hidden, Guests tab — then the map and
-   the table lists are fitted. Kept: the plan itself (with its table-list options), the working list's
-   guests, the Design / Live mode and the clipboard. */
+   chips, selection or sorting, list zoom 100%, checked-in time hidden, Guests tab, the table lists'
+   Remark / Organization / Guest ID / OIC / Dietary boxes at their defaults — then the map and the table
+   lists are fitted. Those boxes are saved with the plan, so resetting them is an undo step (only when
+   one changes). Kept: the rest of the plan, the working list's guests, the Design / Live mode and the clipboard. */
+const TL_FIELD_DEFAULTS = { org: true, id: true, oic: false, dietary: false };   // remark: unset = auto (see tlShowRemark)
 function resetView() {
+  const F = tlCfg().fields;
+  const fieldsChanged = 'remark' in F || Object.entries(TL_FIELD_DEFAULTS).some(([k, v]) => !!F[k] !== v);
+  if (fieldsChanged) editLayout(L => { const { remark, ...rest } = L.fields; L.fields = { ...rest, ...TL_FIELD_DEFAULTS }; });
   const d = VIEW_DEFAULTS;
   Object.assign(ui, {
     split: d.split, tlOpen: d.tlOpen, tlH: defaultTlH(), workOpen: d.workOpen, workH: d.workH, workW: d.workW,
@@ -2785,7 +2790,7 @@ function resetView() {
   syncSelection();
   for (const el of [$('#listWrap'), $('#workWrap')]) el.scrollTop = el.scrollLeft = 0;
   requestAnimationFrame(() => { fit(); tlFit(); });
-  toast('View reset');
+  toast(fieldsChanged ? 'View reset · table list options back to the defaults' : 'View reset', { undo: fieldsChanged });
 }
 $('#resetViewBtn').addEventListener('click', resetView);
 
