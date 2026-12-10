@@ -517,7 +517,6 @@ body.resizing, body.resizing * { user-select: none !important; cursor: var(--res
 .tl-names li.st-absent .tl-nm { color: #98a2b3; text-decoration: line-through; }
 .tl-names li.st-standby .sdot { background: #faf5ff; border-color: var(--purple); border-width: 2px; }
 .tl-nm { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tl-names .rm { width: 5px; height: 5px; border-radius: 50%; background: var(--amber); flex: none; margin-left: -1px; }
 .tl-rmchk { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: #475467; cursor: pointer; user-select: none; }
 .tl-rmchk input { margin: 0; }
 .tl-names small { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
@@ -529,7 +528,9 @@ body.resizing, body.resizing * { user-select: none !important; cursor: var(--res
 .tl-names .tl-oic { flex: none; width: 64px; margin-left: auto; overflow: hidden; text-overflow: ellipsis; color: #3730a3; }
 .tl-names .tl-diet { flex: none; width: 104px; margin-left: auto; overflow: hidden; text-overflow: ellipsis; color: #9a3412; background: #fff7ed; border-radius: 4px; padding: 0 4px; line-height: 16px; }
 .tl-names .tl-diet:empty { background: none; }
-.tl-names .tl-oic + .tl-diet, .tl-names .tl-oic ~ .tl-time, .tl-names .tl-diet ~ .tl-time { margin-left: 0; }
+.tl-names .tl-rmk { flex: none; width: 90px; margin-left: auto; overflow: hidden; text-overflow: ellipsis; color: #b45309; }
+/* the first of remark / OIC / dietary takes the spare room, so the columns line up */
+.tl-names :is(.tl-rmk, .tl-oic) ~ :is(.tl-oic, .tl-diet), .tl-names :is(.tl-rmk, .tl-oic, .tl-diet) ~ .tl-time { margin-left: 0; }
 .tl-printbtn { height: 26px; padding: 0 8px; font-size: 12px; gap: 4px; }
 .tl-print-menu { position: fixed; right: auto; top: 0; min-width: 210px; max-width: 250px; }
 .tl-print-menu .pm-h { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; padding: 4px 10px 2px; }
@@ -659,32 +660,37 @@ body.resizing, body.resizing * { user-select: none !important; cursor: var(--res
   .tl-head { flex-wrap: wrap; }
 }
 
-/* ---------- A3 print-out of the table lists (built by buildPrintArea; @page size set in #printPage) ---------- */
-#printArea { display: none; }
+/* ---------- A3 print-out of the table lists (built by buildPrintArea; @page size set in #printPage) ----------
+   The whole board goes on one page: buildPrintArea measures it (class "measure", off screen) and zooms it to fit. */
+#printArea { display: none; color: #000; font-size: 11pt; background: #fff; }
+#printArea.measure { display: block; position: absolute; left: -99999px; top: 0; visibility: hidden; }
 @media print {
   html, body { height: auto; overflow: visible; background: #fff; }
   body > *:not(#printArea) { display: none !important; }
-  #printArea { display: block; color: #000; font-size: 11pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .pr-head { display: flex; align-items: baseline; gap: 6mm; border-bottom: 1.5pt solid #000; padding-bottom: 2mm; margin-bottom: 5mm; font-size: 10pt; }
-  .pr-head h1 { font-size: 18pt; margin: 0; }
-  .pr-head .grow { flex: 1; }
-  .pr-row { margin-bottom: 4mm; font-size: 0; }      /* cards are inline-blocks: a row wraps, and a card never splits across pages */
-  .pr-card { display: inline-block; vertical-align: top; text-align: left; margin: 0 2mm 4mm; border: 1pt solid #000; border-radius: 2mm; font-size: 11pt; break-inside: avoid; overflow: hidden; }
-  .pr-card > header { display: flex; align-items: baseline; gap: 3mm; padding: 1.5mm 2.5mm; background: #e8e8e8; border-bottom: 1pt solid #000; }
-  .pr-card > header b { flex: 1; font-size: 13pt; }
-  .pr-card > header span, .pr-sub span { font-variant-numeric: tabular-nums; font-size: 9pt; }
-  .pr-sub { display: flex; justify-content: space-between; padding: 1mm 2.5mm; font-weight: 700; background: #f4f4f4; border-bottom: .5pt solid #888; }
-  .pr-names { width: 100%; border-collapse: collapse; }
-  .pr-names td { padding: .8mm 1.5mm; border-bottom: .5pt solid #bbb; vertical-align: top; line-height: 1.25; }
-  .pr-names tr:last-child td { border-bottom: 0; }
-  .pr-names .pr-no { width: 6mm; text-align: right; color: #555; font-variant-numeric: tabular-nums; }
-  .pr-names .pr-nm small.pr-id { font-family: ui-monospace, Menlo, monospace; font-size: 7pt; color: #444; }
-  .pr-names .pr-nm small { display: block; font-size: 9pt; color: #444; }
-  .pr-names .pr-oic { white-space: nowrap; font-size: 9.5pt; }
-  .pr-names .pr-diet { width: 30mm; font-weight: 700; font-size: 10pt; }
-  .pr-names tr.absent .pr-nm { text-decoration: line-through; color: #777; }
-  .pr-names tr.over td { background: #f2f2f2; }
-  .pr-names tr.empty td { height: 5mm; }
-  .pr-none { padding: 2mm; color: #555; }
-  .pr-card > footer { border-top: 1pt solid #000; padding: 1.2mm 2.5mm; font-size: 10pt; }
+  #printArea { display: block; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+.pr-head { display: flex; align-items: baseline; gap: 6mm; border-bottom: 1.5pt solid #000; padding-bottom: 2mm; margin-bottom: 4mm; font-size: 10pt; }
+.pr-head h1 { font-size: 18pt; margin: 0; }
+.pr-head .grow { flex: 1; }
+.pr-board { width: max-content; margin: 0 auto; }
+.pr-row { white-space: nowrap; font-size: 0; }            /* a row of lists stays on one line, like on screen */
+.pr-row + .pr-row { margin-top: 4mm; }
+.pr-card { display: inline-block; vertical-align: top; white-space: normal; text-align: left; margin: 0 2mm; border: 1pt solid #000; border-radius: 2mm; font-size: 11pt; overflow: hidden; }
+.pr-card > header { display: flex; align-items: baseline; gap: 3mm; padding: 1.5mm 2.5mm; background: #e8e8e8; border-bottom: 1pt solid #000; }
+.pr-card > header b { flex: 1; font-size: 13pt; }
+.pr-card > header span, .pr-sub span { font-variant-numeric: tabular-nums; font-size: 9pt; }
+.pr-sub { display: flex; justify-content: space-between; padding: 1mm 2.5mm; font-weight: 700; background: #f4f4f4; border-bottom: .5pt solid #888; }
+.pr-names { width: 100%; border-collapse: collapse; }
+.pr-names td { padding: .5mm 1.5mm; border-bottom: .5pt solid #bbb; vertical-align: top; line-height: 1.25; }
+.pr-names tr:last-child td { border-bottom: 0; }
+.pr-names .pr-no { width: 6mm; text-align: right; color: #555; font-variant-numeric: tabular-nums; }
+.pr-names .pr-nm .pr-id { font-family: ui-monospace, Menlo, monospace; font-size: 8pt; }
+.pr-names .pr-nm small { display: block; font-size: 9pt; color: #444; }
+.pr-names .pr-oic { white-space: nowrap; font-size: 9.5pt; }
+.pr-names .pr-rmk { width: 24mm; font-size: 9.5pt; font-style: italic; }
+.pr-names .pr-diet { width: 30mm; font-weight: 700; font-size: 10pt; }
+.pr-names tr.absent .pr-nm { text-decoration: line-through; color: #777; }
+.pr-names tr.over td { background: #f2f2f2; }
+.pr-names tr.empty td { height: 4mm; }
+.pr-none { padding: 2mm; color: #555; }
+.pr-card > footer { border-top: 1pt solid #000; padding: 1.2mm 2.5mm; font-size: 10pt; }

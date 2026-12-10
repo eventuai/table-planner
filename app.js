@@ -1381,7 +1381,7 @@ function tlAutoCols() {
   const w = $('#tlGrid').clientWidth || 800, cw = tlCardW() + 10;
   return Math.max(1, Math.floor((w - 24) / cw));
 }
-const tlCardW = () => { const F = tlCfg().fields; return 150 + (F.org ? 96 : 0) + (F.time ? 40 : 0) + (F.oic ? 70 : 0) + (F.dietary ? 110 : 0); };
+const tlCardW = () => { const L = tlCfg(), F = L.fields; return 150 + (F.org ? 96 : 0) + (tlShowRemark(L) ? 96 : 0) + (F.time ? 40 : 0) + (F.oic ? 70 : 0) + (F.dietary ? 110 : 0); };
 const isTable = id => itemById(id)?.kind === 'table';
 function tlCards() {
   const L = tlCfg(), placed = new Set(), out = [];
@@ -1410,8 +1410,8 @@ function tlSortGuests(gs, sort) {
   if (sort === 'missing') { const O = { pending: 0, absent: 1, standby: 2, arrived: 3 }; return gs.slice().sort((a, b) => O[a.status] - O[b.status] || natCmp(a.id, b.id)); }
   return gs;      // seat order: the same order the seats go round the table on the map
 }
-/* Remark dots: on unless the user turned them off; when they never chose, hidden if over half the guests
-   have a remark (then the dot no longer singles anyone out). */
+/* Remark text (a column after the name): on unless the user turned it off; when they never chose, hidden
+   if over half the guests have a remark (then it is mostly grouping, not a note worth reading at the table). */
 const tlShowRemark = L => L.fields.remark ?? !(state.guests.filter(g => g.remark).length > state.guests.length / 2);
 const tlColor = (assigned, missing) => !assigned ? 'none' : !missing ? 'green' : missing < assigned / 2 ? 'blue' : 'red';
 
@@ -1432,8 +1432,8 @@ function tlNamesHTML(s, L, ctx) {
       // the guest ID is small text under the name
       (F.id ? `<span class="tl-who"><span class="tl-nm">${hl(g.name)}</span><small class="tl-id">${hl(g.id)}</small></span>` : `<span class="tl-nm">${hl(g.name)}</span>`) +
       (F.org && g.org ? `<small class="tl-org">${hl(g.org)}</small>` : '') +
-      (ctx.remark && g.remark ? '<i class="rm" title="Has a remark"></i>' : '') +
-      // OIC and dietary are always drawn when turned on (empty too), so they line up as columns
+      // remark, OIC and dietary are always drawn when turned on (empty too), so they line up as columns
+      (ctx.remark ? `<small class="tl-rmk">${hl(g.remark || '')}</small>` : '') +
       (F.oic ? `<small class="tl-oic">${hl(g.oic || '')}</small>` : '') +
       (F.dietary ? `<small class="tl-diet">${hl(g.dietary || '')}</small>` : '') +
       (F.time && g.checkedInAt ? `<small class="tl-time">${fmtTime(g.checkedInAt)}</small>` : '') + '</li>';
@@ -1479,7 +1479,7 @@ function renderTableLists() {
   const arrived = ss.reduce((n, s) => n + s.arrived, 0), assigned = ss.reduce((n, s) => n + s.assigned, 0);
   $('#tlHead').innerHTML = `<button class="tl-toggle" data-tl="toggle" title="${ui.tlOpen ? 'Collapse' : 'Expand'}">▾</button><b>Table lists</b><i class="tl-n">${cards.length}</i>
     <span class="tl-sum">${arrived}/${assigned} checked-in</span><span class="grow"></span>
-    <label class="chk tl-rmchk" title="Show an orange dot after guests who have a remark"><input type="checkbox" data-tlfield="remark"${tlShowRemark(L) ? ' checked' : ''}>Remark</label>
+    <label class="chk tl-rmchk" title="Show each guest's remark (also on the print-out)"><input type="checkbox" data-tlfield="remark"${tlShowRemark(L) ? ' checked' : ''}>Remark</label>
     <label class="chk tl-rmchk" title="Show each guest's organization (also on the print-out)"><input type="checkbox" data-tlfield="org"${L.fields.org ? ' checked' : ''}>Organization</label>
     <label class="chk tl-rmchk" title="Show each guest's guest ID under the name (also on the print-out)"><input type="checkbox" data-tlfield="id"${L.fields.id ? ' checked' : ''}>Guest ID</label>
     <label class="chk tl-rmchk" title="Show each guest's OIC (also on the print-out)"><input type="checkbox" data-tlfield="oic"${L.fields.oic ? ' checked' : ''}>OIC</label>
@@ -1561,16 +1561,17 @@ function mapAreaResized(before, keepZoom) {
 
 /* ---------- printing the table lists (A3, for the hotel) ----------
    The print-out follows the table lists: the same cards, order, rows and hidden lists, and the same
-   Organization / Guest ID / OIC / Dietary choices. Check-in status, times and remark dots are left out (they
+   Organization / Guest ID / Remark / OIC / Dietary choices. Check-in status and times are left out (they
    mean nothing on paper); absent guests are struck through. With Dietary on, each table ends with a count
-   of its dietary instructions for the kitchen. ⌘/Ctrl+P prints the same page. */
+   of its dietary instructions for the kitchen. Everything goes on one A3 page, zoomed to fit.
+   ⌘/Ctrl+P prints the same page. */
 const PRINT_ORIENTS = { landscape: 'A3 landscape', portrait: 'A3 portrait' };
 function togglePrintMenu(btn) {
   const m = $('#tlPrintMenu');
   if (!m.hidden) { m.hidden = true; return; }
   m.innerHTML = `<div class="pm-h">Print table lists</div>` +
     Object.entries(PRINT_ORIENTS).map(([k, v]) => `<button data-print="${k}"${ui.printOrient === k ? ' class="on"' : ''}>${v}</button>`).join('') +
-    `<hr><div class="pm-note">Prints the lists shown (hide a list in Design to leave it out), with the Organization, Guest ID, OIC and Dietary columns that are turned on.</div>`;
+    `<hr><div class="pm-note">Prints all the lists shown on one A3 page, laid out as on screen (hide a list in Design to leave it out), with the Organization, Guest ID, Remark, OIC and Dietary columns that are turned on.</div>`;
   m.hidden = false;
   const r = btn.getBoundingClientRect();
   m.style.top = r.bottom + 6 + 'px';
@@ -1584,7 +1585,8 @@ function printTableLists(orient) {
 function buildPrintArea() {
   computeStats();
   const L = tlCfg(), F = L.fields, cards = tlCards(), seatNo = L.sort === 'seat';
-  const mm = 54 + (F.oic ? 22 : 0) + (F.dietary ? 32 : 0);   // card width
+  const showRm = tlShowRemark(L);
+  const mm = 54 + (showRm ? 28 : 0) + (F.oic ? 22 : 0) + (F.dietary ? 32 : 0);   // card width
   $('#printPage').textContent = `@page { size: A3 ${ui.printOrient}; margin: 10mm; }`;
   const names = s => {
     const gs = tlSortGuests(s.guests, L.sort), n = Math.max(s.seats, gs.length);
@@ -1593,9 +1595,11 @@ function buildPrintArea() {
     for (let i = 0; i < n; i++) {
       const g = gs[i], over = i >= s.seats ? ' over' : '';
       const no = seatNo ? `<td class="pr-no">${i + 1}</td>` : '';
-      if (!g) { h += `<tr class="empty">${no}<td class="pr-nm">&nbsp;</td>${F.oic ? '<td></td>' : ''}${F.dietary ? '<td></td>' : ''}</tr>`; continue; }
+      if (!g) { h += `<tr class="empty">${no}<td class="pr-nm">&nbsp;</td>${showRm ? '<td></td>' : ''}${F.oic ? '<td></td>' : ''}${F.dietary ? '<td></td>' : ''}</tr>`; continue; }
       h += `<tr class="${g.status === 'absent' ? 'absent' : ''}${over}">${no}` +
-        `<td class="pr-nm">${esc(g.name)}${F.id ? `<small class="pr-id">${esc(g.id)}</small>` : ''}${F.org && g.org ? `<small>${esc(g.org)}</small>` : ''}</td>` +
+        // guest ID and organization share one small line under the name, to keep the rows short
+        `<td class="pr-nm">${esc(g.name)}${F.id || (F.org && g.org) ? `<small>${F.id ? `<span class="pr-id">${esc(g.id)}</span>` : ''}${F.id && F.org && g.org ? ' · ' : ''}${F.org && g.org ? esc(g.org) : ''}</small>` : ''}</td>` +
+        (showRm ? `<td class="pr-rmk">${esc(g.remark || '')}</td>` : '') +
         (F.oic ? `<td class="pr-oic">${esc(g.oic || '')}</td>` : '') +
         (F.dietary ? `<td class="pr-diet">${esc(g.dietary || '')}</td>` : '') + '</tr>';
     }
@@ -1624,19 +1628,27 @@ function buildPrintArea() {
     if (d) h += `<footer><b>Dietary</b> ${d}</footer>`;
     return h + '</section>';
   };
-  const rows = L.layout === 'rows' ? tlRowsOf(cards, L) : [cards];
+  const rows = tlRowsOf(cards, L);   // the same rows as on screen
   const ALIGN = { left: 'left', center: 'center', right: 'right' };
   const all = cards.flatMap(c => c.tables.flatMap(t => stats.get(t).guests)).filter(g => g.status !== 'absent');
   const nDiet = all.filter(g => String(g.dietary || '').trim()).length;
   const now = new Date();
-  // rows like the floor plan stay on one line: a row wider than the page is shrunk (down to 60%), past that it wraps
-  const pageW = ui.printOrient === 'portrait' ? 277 : 400, widest = Math.max(1, ...rows.map(r => r.length)) * (mm + 4);
-  const k = L.layout === 'rows' ? clamp(pageW / widest, 0.6, 1) : 1;
   $('#printArea').innerHTML = `<header class="pr-head"><h1>${esc(state.eventName || 'Event')}</h1>
       <span>Table lists · ${plural(cards.reduce((n, c) => n + c.tables.length, 0), 'table')} · ${plural(all.length, 'guest')}${F.dietary ? ` · ${nDiet} with dietary instructions` : ''}</span>
       <span class="grow"></span><span>Printed ${esc(now.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }))} ${esc(fmtTime(+now))}</span></header>` +
-    (cards.length ? `<div class="pr-board" style="zoom:${k.toFixed(3)}">${rows.map((r, i) => `<div class="pr-row" style="text-align:${L.layout === 'rows' ? ALIGN[L.rowAlign[i]] || 'center' : 'left'}">${r.map(card).join('')}</div>`).join('')}</div>`
+    (cards.length ? `<div class="pr-board">${rows.map((r, i) => `<div class="pr-row" style="text-align:${L.layout === 'rows' ? ALIGN[L.rowAlign[i]] || 'center' : 'left'}">${r.map(card).join('')}</div>`).join('')}</div>`
       : '<p>No table lists to print.</p>');
+  // one page: measure the board at full size (off screen, page wide) and zoom it to fill what is left under the heading
+  const area = $('#printArea'), board = area.querySelector('.pr-board');
+  if (!board) return;
+  const [pw, ph] = ui.printOrient === 'portrait' ? [277, 400] : [400, 277];     // A3 minus the 10 mm margins
+  const PX = 96 / 25.4;                                                         // CSS px per mm
+  area.classList.add('measure'); area.style.width = pw + 'mm';
+  const bw = board.offsetWidth / PX, bh = board.offsetHeight / PX;
+  const head = area.querySelector('.pr-head'), hh = (head.offsetHeight + parseFloat(getComputedStyle(head).marginBottom)) / PX;
+  area.classList.remove('measure'); area.style.width = '';
+  const k = Math.min(pw / bw, (ph - hh) / bh, 1.6) * 0.97;                      // a little room for rounding; small boards grow up to 160%
+  board.style.zoom = k.toFixed(4);
 }
 window.addEventListener('beforeprint', buildPrintArea);
 document.addEventListener('click', e => {
