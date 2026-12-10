@@ -1390,7 +1390,7 @@ function tlNamesHTML(s, L, ctx) {
     const over = i >= s.seats ? ' over' : '';
     const cls = [`st-${g.status}`, ui.sel.has(g.id) ? 'sel' : '', ctx.cut?.has(g.id) ? 'cut' : '', ctx.matches && !ctx.matches.has(g.id) ? 'nomatch' : ''].join(' ');
     const tip = `${g.name} · ${g.id}${g.org ? `\n${g.org}` : ''}\n${STATUS[g.status]}${g.checkedInAt ? ` ${fmtTime(g.checkedInAt)}` : ''}${g.oic ? ` · OIC ${g.oic}` : ''}${g.remark ? `\nRemark: ${g.remark}` : ''}`;
-    return `<li data-gid="${esc(g.id)}" draggable="true" class="${cls}${over}" title="${esc(tip)}">${no}<i class="sdot"></i>` +
+    return `<li data-gid="${esc(g.id)}" draggable="true" class="${cls}${over}" title="${esc(tip)}">${no}<i class="sdot" title="${esc(STATUS[g.status])} · double-click = select every ${esc(STATUS[g.status].toLowerCase())} guest"></i>` +
       (F.id ? `<small class="tl-id">${hl(g.id)}</small>` : '') +
       `<span class="tl-nm">${hl(g.name)}</span>` +
       (F.org && g.org ? `<small class="tl-org">${hl(g.org)}</small>` : '') +
@@ -2717,11 +2717,13 @@ tlPanel.addEventListener('click', e => {
 tlPanel.addEventListener('dblclick', e => {
   const li = e.target.closest('li[data-gid]');
   if (li) {
+    // the status dot: every seated guest with that status, like double-clicking a seat on the map;
     // a guest in a multi-selection: the status picker for all of them; one guest: nothing more than
     // the clicks (no details editor)
     const id = li.dataset.gid;
     keepMultiOnDbl(id, e);
     getSelection()?.removeAllRanges();
+    if (e.target.closest('.sdot')) return selectSameStatus(guestById(id)?.status, e.shiftKey || e.metaKey || e.ctrlKey);
     if (ui.sel.has(id) && ui.sel.size > 1) openCellPick(li, id, 'c-status');
     return;
   }
