@@ -2655,6 +2655,7 @@ function tlFocus(ids, e) {
 }
 tlPanel.addEventListener('pointerdown', () => setCtx('map'), true);
 let tlPanEnd = 0;   // a click that ends a pan selects / focuses nothing
+let tlAbort = null; // stops the table lists' one-finger pan / lasso (a second finger turns it into a two-finger pan)
 tlPanel.addEventListener('click', e => {
   if (Date.now() - tlPanEnd < 300 && tlGridEl.contains(e.target)) return;
   const t = e.target, act = t.closest('[data-tl]')?.dataset.tl;
@@ -2753,9 +2754,10 @@ tlGridEl.addEventListener('pointerdown', e => {
   const move = ev => { if (ev.pointerId !== pid) return; if (!(ev.buttons & 5)) return end(); tlPanEnd = Date.now(); v.x = ox + ev.clientX - sx; v.y = oy + ev.clientY - sy; v.set = true; applyTlView(); };
   const end = ev => {
     if (ev?.pointerId !== undefined && ev.pointerId !== pid) return;
-    tlGridEl.classList.remove('panning');
+    tlGridEl.classList.remove('panning'); tlAbort = null;
     window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end); window.removeEventListener('blur', end);
   };
+  tlAbort = end;
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', end);
   window.addEventListener('pointercancel', end);
@@ -2764,7 +2766,7 @@ tlGridEl.addEventListener('pointerdown', e => {
 function tlLasso(e) {
   e.preventDefault();
   getSelection()?.removeAllRanges();
-  const add = e.metaKey || e.ctrlKey || e.shiftKey, base = add ? new Set(ui.sel) : new Set();
+  const add = e.metaKey || e.ctrlKey || e.shiftKey, before = new Set(ui.sel), base = add ? before : new Set();
   const sx = e.clientX, sy = e.clientY, pid = e.pointerId;
   let box = null, key = '';
   const move = ev => {
@@ -2789,10 +2791,12 @@ function tlLasso(e) {
   };
   const end = ev => {
     if (ev?.pointerId !== undefined && ev.pointerId !== pid) return;
+    tlAbort = null;
     window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end); window.removeEventListener('blur', end);
     if (box) box.remove();
     else if (ev?.type === 'pointerup' && !add && ui.sel.size) { ui.sel.clear(); ui.anchor = null; setCursor(null); syncSelection(); }   // click on empty space
   };
+  tlAbort = () => { end(); if (key) { ui.sel = before; syncSelection(); } };   // a second finger: no lasso after all
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', end);
   window.addEventListener('pointercancel', end);
@@ -2805,6 +2809,61 @@ tlGridEl.addEventListener('wheel', e => {
   ui.tlView.set = true;
 }, { passive: false });
 tlGridEl.addEventListener('scroll', () => { tlGridEl.scrollTop = 0; tlGridEl.scrollLeft = 0; });   // the canvas moves, never the box
+
+/* Touch screens: two fingers move the floor map / table lists canvas, and pinching zooms it.
+   One finger keeps its own job (lasso, dragging seats); a second finger cancels that and takes over.
+   Until every finger is up, no new one-finger action starts. */
+function touchCanvas(el, { cancel, pan, zoom }) {
+  const pts = new Map();          // pointerId → [x, y] of the fingers on this canvas
+  let last = null;                // midpoint + distance of the first two fingers at the last move
+  const measure = () => {
+    const [[x1, y1], [x2, y2]] = [...pts.values()];
+    return { x: (x1 + x2) / 2, y: (y1 + y2) / 2, d: Math.hypot(x2 - x1, y2 - y1) || 1 };
+  };
+  window.addEventListener('pointerdown', e => {
+    if (e.pointerType !== 'touch' || !el.contains(e.target)) return;
+    pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pts.size < 2) return;
+    e.stopPropagation(); e.preventDefault();          // the canvas's own pointerdown never sees a second finger
+    if (pts.size === 2) { cancel(); last = measure(); }
+  }, true);
+  window.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (!last || pts.size < 2) return;
+    const m = measure();
+    pan(m.x - last.x, m.y - last.y);
+    if (Math.abs(m.d / last.d - 1) > 0.002) zoom(m.x, m.y, m.d / last.d);
+    last = m;
+  }, true);
+  const up = e => {
+    if (!pts.delete(e.pointerId)) return;
+    if (pts.size < 2) last = null;
+  };
+  window.addEventListener('pointerup', up, true);
+  window.addEventListener('pointercancel', up, true);
+}
+/* the map's one-finger action, stopped without acting on it (a lasso puts the selection back) */
+function cancelMapDrag() {
+  const d = drag;
+  if (!d) return;
+  drag = null;
+  svg.classList.remove('grabbing');
+  if (d.type === 'marquee') { ui.sel = d.base; syncSelection(); }
+  else if (d.type === 'guests') { $('#ghost').hidden = true; tlMarkDrop(null); showTlTrash(false); ui.dropTarget = null; workPanel.classList.remove('drop'); }
+  else if (d.moved && ['move', 'resize', 'vertex'].includes(d.type)) afterChange();
+  renderMapSoon();
+}
+touchCanvas(svg, {
+  cancel: cancelMapDrag,
+  pan: (dx, dy) => { cancelAnimationFrame(viewAnim); ui.view.x += dx; ui.view.y += dy; applyView(); },
+  zoom: (x, y, f) => zoomAt(x, y, f),
+});
+touchCanvas(tlGridEl, {
+  cancel: () => tlAbort?.(),
+  pan: (dx, dy) => { const v = ui.tlView; v.x += dx; v.y += dy; v.set = true; tlPanEnd = Date.now(); applyTlView(); },
+  zoom: (x, y, f) => { ui.tlView.set = true; tlPanEnd = Date.now(); tlZoomAt(x, y, f); },
+});
 tlPanel.addEventListener('dragstart', e => {
   if (spaceDown) { e.preventDefault(); return; }      // Space + drag pans the canvas
   const grip = e.target.closest?.('.tl-grip');
