@@ -1080,10 +1080,10 @@ function revealSelection(primary) {
      layout : 'rows' = rows of lists like the floor plan (row sizes in `rows`, e.g. [2, 5, 5, 4])
               'cols' = a fixed grid of `cols` columns (0 = as many as fit)
      rows   : [n…] — how many lists go in each row (layout 'rows')
-     rowAlign : ['left' | 'center' | 'right'…] — alignment of each row (layout 'rows'; centre by default)
+     rowAlign : ['left' | 'center' | 'right'…] — alignment of each row (layout 'rows'; by default centred, bottom row right)
      cols   : 0 = auto-fit, otherwise a fixed number of columns (layout 'cols')
      sort   : 'seat' | 'name' | 'missing'          — order of names inside a list
-     fields : { org, id, time }                    — extra details next to each name
+     fields : { org, id, time, remark }            — extra details next to each name (remark unset = auto, see tlShowRemark)
    Tables in no card and not hidden get their own card at the end (so new tables just appear). */
 const TL_SORTS = { seat: 'Seat order', name: 'Name A–Z', missing: 'Not checked-in first' };
 function tlCfg() {
@@ -1098,11 +1098,14 @@ function tlCfg() {
     const rows = floorRows(sortedTables().map(t => ({ id: `l_${t.id}`, tables: [t.id], title: '' })));
     if (!L.cards.length) L.cards = rows.flat();
     L.rows = rows.map(r => r.length);
+    L.rowAlign = tlDefaultAlign(L.rows.length);
   }
   if (!Array.isArray(L.rows)) L.rows = [];
   if (!Array.isArray(L.rowAlign)) L.rowAlign = [];
   return L;
 }
+/* Default row alignment: centred, with the bottom row aligned right. */
+const tlDefaultAlign = n => Array.from({ length: n }, (_, i) => n > 1 && i === n - 1 ? 'right' : 'center');
 /* Group lists into rows the way their tables sit on the floor plan: tables within ~60 of each
    other vertically share a row, left to right inside a row. */
 function floorRows(cards) {
@@ -1158,6 +1161,9 @@ function tlSortGuests(gs, sort) {
   if (sort === 'missing') { const O = { pending: 0, absent: 1, standby: 2, arrived: 3 }; return gs.slice().sort((a, b) => O[a.status] - O[b.status] || natCmp(a.id, b.id)); }
   return gs;      // seat order: the same order the seats go round the table on the map
 }
+/* Remark dots: on unless the user turned them off; when they never chose, hidden if over half the guests
+   have a remark (then the dot no longer singles anyone out). */
+const tlShowRemark = L => L.fields.remark ?? !(state.guests.filter(g => g.remark).length > state.guests.length / 2);
 const tlColor = (assigned, missing) => !assigned ? 'none' : !missing ? 'green' : missing < assigned / 2 ? 'blue' : 'red';
 
 function tlNamesHTML(s, L, ctx) {
@@ -1175,8 +1181,9 @@ function tlNamesHTML(s, L, ctx) {
     const tip = `${g.name} · ${g.id}${g.org ? `\n${g.org}` : ''}\n${STATUS[g.status]}${g.status === 'arrived' && g.checkedInAt ? ` ${fmtTime(g.checkedInAt)}` : ''}${g.oic ? ` · OIC ${g.oic}` : ''}${g.remark ? `\nRemark: ${g.remark}` : ''}`;
     return `<li data-gid="${esc(g.id)}" draggable="true" class="${cls}${over}" title="${esc(tip)}">${no}<i class="sdot"></i>` +
       (F.id ? `<small class="tl-id">${hl(g.id)}</small>` : '') +
-      `<span class="tl-nm">${hl(g.name)}</span>${g.remark ? '<i class="rm"></i>' : ''}` +
+      `<span class="tl-nm">${hl(g.name)}</span>` +
       (F.org && g.org ? `<small class="tl-org">${hl(g.org)}</small>` : '') +
+      (ctx.remark && g.remark ? '<i class="rm" title="Has a remark"></i>' : '') +
       (F.time && g.status === 'arrived' ? `<small class="tl-time">${fmtTime(g.checkedInAt)}</small>` : '') + '</li>';
   }).join('')}</ul>`;
 }
@@ -1220,6 +1227,7 @@ function renderTableLists() {
   const arrived = ss.reduce((n, s) => n + s.arrived, 0), assigned = ss.reduce((n, s) => n + s.assigned, 0);
   $('#tlHead').innerHTML = `<button class="tl-toggle" data-tl="toggle" title="${ui.tlOpen ? 'Collapse' : 'Expand'}">▾</button><b>Table lists</b><i class="tl-n">${cards.length}</i>
     <span class="tl-sum">${arrived}/${assigned} checked-in</span><span class="grow"></span>
+    <label class="chk tl-rmchk" title="Show an orange dot after guests who have a remark"><input type="checkbox" data-tlfield="remark"${tlShowRemark(L) ? ' checked' : ''}>Remark</label>
     <span class="tl-zoomer"><button data-tl="zout" title="Zoom out">−</button><span id="tlZoom">${Math.round(ui.tlView.k * 100)}%</span><button data-tl="zin" title="Zoom in">+</button><button data-tl="fit" title="Fit all lists">Fit</button></span>` +
     (design ? `<span class="tl-tip">Drag ⠿ to reorder · + combines tables · × hides</span>` : '');
 
@@ -1241,6 +1249,7 @@ function renderTableLists() {
   if (!ui.tlOpen) return;
   const ctx = {
     order: [],
+    remark: tlShowRemark(L),
     matches: ui.terms.length ? new Set(state.guests.filter(g => matchGuest(g, ui.terms)).map(g => g.id)) : null,
     cut: ui.clip?.mode === 'cut' ? new Set(ui.clip.ids) : null,
   };
@@ -2365,7 +2374,7 @@ tlPanel.addEventListener('click', e => {
   if (act === 'toggle') return toggleTableLists();
   if (act === 'zin' || act === 'zout') { const r = $('#tlGrid').getBoundingClientRect(); return tlZoomAt(r.left + r.width / 2, r.top + r.height / 2, act === 'zin' ? 1.25 : 0.8); }
   if (act === 'fit') return tlFit();
-  if (act === 'floorrows') return editLayout(L => { const rows = floorRows(L.cards); L.cards = rows.flat(); L.rows = rows.map(r => r.length); L.layout = 'rows'; }, 'Lists arranged like the floor plan');
+  if (act === 'floorrows') return editLayout(L => { const rows = floorRows(L.cards); L.cards = rows.flat(); L.rows = rows.map(r => r.length); L.rowAlign = tlDefaultAlign(L.rows.length); L.layout = 'rows'; }, 'Lists arranged like the floor plan');
   if (act === 'reset') return editLayout(L => { L.cards = []; L.hidden = []; }, 'Lists reset: one per table');
   if (act === 'bylabel') return editLayout(L => L.cards.sort((a, b) => natCmp(tableLabel(a.tables[0]), tableLabel(b.tables[0]))));
   if (act === 'bypos') return editLayout(L => {      // row by row (tables within ~60 of each other vertically share a row), left to right
