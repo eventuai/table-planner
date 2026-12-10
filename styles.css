@@ -79,8 +79,10 @@ select.btn { padding-right: 6px; }
 .split { height: calc(100vh - 60px); height: calc(100dvh - 60px); display: flex; }   /* dvh: the height actually visible, so Android's address bar doesn't crop the bottom (100vh is the height without it) */
 .pane { position: relative; min-width: 0; }
 .map-pane { flex: 0 0 var(--split); overflow: hidden; background: #eceff3; }
-.list-pane { flex: 1; display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); }
-.splitter { width: 6px; margin: 0 -3px; z-index: 5; cursor: col-resize; position: relative; }
+.list-pane { flex: 1; display: flex; flex-direction: column; background: var(--panel); }
+/* same bar + grip as the table-list and working-list resizers, turned upright */
+.splitter { width: 7px; flex: none; z-index: 5; cursor: col-resize; position: relative; background: var(--line); border-left: 1px solid var(--line-2); }
+.splitter::after { content: ''; position: absolute; top: 50%; left: 2px; width: 3px; height: 36px; margin-top: -18px; border-radius: 2px; background: #b9c0cc; }
 .splitter:hover, .splitter.dragging { background: rgba(79,70,229,.25); }
 
 /* ---------- map ---------- */
