@@ -538,7 +538,12 @@ body.resizing, body.resizing * { user-select: none !important; cursor: var(--res
 .tl-names .tl-rmk { flex: none; width: 90px; margin-left: auto; overflow: hidden; text-overflow: ellipsis; color: #b45309; }
 /* the first of remark / OIC / dietary takes the spare room, so the columns line up */
 .tl-names :is(.tl-rmk, .tl-oic) ~ :is(.tl-oic, .tl-diet), .tl-names :is(.tl-rmk, .tl-oic, .tl-diet) ~ .tl-time { margin-left: 0; }
-.tl-printbtn { height: 26px; padding: 0 8px; font-size: 12px; gap: 4px; }
+/* Print: a floating card over the canvas's top-left corner, the same look as the map's "Live floor map" label */
+.tl-canvas { flex: 1; position: relative; min-height: 0; display: flex; flex-direction: column; }
+.tl-canvas > .tl-grid { flex: 1; }
+.tlists.collapsed .tl-canvas { display: none; }
+.tl-printbtn { position: absolute; left: 12px; top: 12px; z-index: 6; display: flex; align-items: center; gap: 7px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 7px 12px; font: inherit; font-size: 13px; font-weight: 600; color: var(--text); box-shadow: 0 4px 12px rgba(16,24,40,.08); cursor: pointer; }
+.tl-printbtn:hover { background: var(--gray-bg); }
 .tl-print-menu { position: fixed; right: auto; top: 0; min-width: 210px; max-width: 250px; }
 .tl-print-menu .pm-h { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; padding: 4px 10px 2px; }
 .tl-print-menu button.on { font-weight: 600; }
@@ -607,7 +612,7 @@ body.resizing, body.resizing * { user-select: none !important; cursor: var(--res
 .list-zoomer .lz-pct { font-size: 11px; color: var(--muted); width: 44px; padding: 0; font-variant-numeric: tabular-nums; }
 .list-zoomer.zoomed .lz-pct { color: var(--accent); font-weight: 600; }
 .tl-design .tl-rows { width: 92px; height: 26px; border: 1px solid #c7d2fe; border-radius: 6px; padding: 0 6px; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-@media (max-width: 860px) { .tl-grid { height: 55vh; flex: none; } }
+@media (max-width: 860px) { .tl-canvas > .tl-grid { height: 55vh; flex: none; } }
 
 /* each row of table lists: centre (default) / left / right; set in Design with the buttons at its left */
 .tl-row { position: relative; }

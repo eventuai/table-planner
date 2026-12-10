@@ -1484,8 +1484,7 @@ function renderTableLists() {
     <label class="chk tl-rmchk" title="Show each guest's guest ID under the name (also on the print-out)"><input type="checkbox" data-tlfield="id"${L.fields.id ? ' checked' : ''}>Guest ID</label>
     <label class="chk tl-rmchk" title="Show each guest's OIC (also on the print-out)"><input type="checkbox" data-tlfield="oic"${L.fields.oic ? ' checked' : ''}>OIC</label>
     <label class="chk tl-rmchk" title="Show each guest's dietary instruction (also on the print-out)"><input type="checkbox" data-tlfield="dietary"${L.fields.dietary ? ' checked' : ''}>Dietary</label>
-    <span class="tl-zoomer"><button data-tl="zout" title="Zoom out">−</button><span id="tlZoom">${Math.round(ui.tlView.k * 100)}%</span><button data-tl="zin" title="Zoom in">+</button><button data-tl="fit" title="Fit all lists">Fit</button></span>
-    <button class="btn sm tl-printbtn" data-tl="print" title="Print the table lists on A3 (for the hotel)"><svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M5.5 7V2.5h9V7M5.5 14.5h-2a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h13a1 1 0 0 1 1 1v5.5a1 1 0 0 1-1 1h-2"/><path d="M5.5 11.5h9v6h-9z"/></svg>Print ▾</button>` +
+    <span class="tl-zoomer"><button data-tl="zout" title="Zoom out">−</button><span id="tlZoom">${Math.round(ui.tlView.k * 100)}%</span><button data-tl="zin" title="Zoom in">+</button><button data-tl="fit" title="Fit all lists">Fit</button></span>` +
     (design ? `<span class="tl-tip">Drag ⠿ to reorder · + combines tables · × hides</span>` : '');
 
   const D = $('#tlDesign');
@@ -1574,7 +1573,7 @@ function togglePrintMenu(btn) {
   m.hidden = false;
   const r = btn.getBoundingClientRect();
   m.style.top = r.bottom + 6 + 'px';
-  m.style.left = Math.max(8, r.right - m.offsetWidth) + 'px';
+  m.style.left = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + 'px';   // under the button, kept on screen
 }
 function printTableLists(orient) {
   ui.printOrient = orient; savePrefs();
