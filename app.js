@@ -1168,7 +1168,7 @@ function revealInList(tb, ids, primary) {
 /* ---------- guest list / working list zoom ----------
    − / + step through LIST_ZOOMS, the % button resets to 100%, ⌘/Ctrl + wheel (or pinch) over a list zooms it.
    The table itself is scaled (CSS zoom), so the list keeps its size and shows more (or fewer) rows. */
-const LIST_ZOOMS = [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5];
+const LIST_ZOOMS = [0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5];
 const ZOOM_KEY = { main: 'listZoom', work: 'workZoom' };
 function applyListZoom() {
   for (const [which, key] of Object.entries(ZOOM_KEY)) {
