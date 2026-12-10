@@ -1504,9 +1504,9 @@ function renderTableLists() {
   const arrived = ss.reduce((n, s) => n + s.arrived, 0), assigned = ss.reduce((n, s) => n + s.assigned, 0);
   $('#tlHead').innerHTML = `<button class="tl-toggle" data-tl="toggle" title="${ui.tlOpen ? 'Collapse' : 'Expand'}">▾</button><b>Table lists</b><i class="tl-n">${cards.length}</i>
     <span class="tl-sum">${arrived}/${assigned} checked-in</span><span class="grow"></span>
-    <label class="chk tl-rmchk" title="Show each guest's remark (also on the print-out)"><input type="checkbox" data-tlfield="remark"${tlShowRemark(L) ? ' checked' : ''}>Remark</label>
-    <label class="chk tl-rmchk" title="Show each guest's organization (also on the print-out)"><input type="checkbox" data-tlfield="org"${L.fields.org ? ' checked' : ''}>Organization</label>
     <label class="chk tl-rmchk" title="Show each guest's guest ID under the name (also on the print-out)"><input type="checkbox" data-tlfield="id"${L.fields.id ? ' checked' : ''}>Guest ID</label>
+    <label class="chk tl-rmchk" title="Show each guest's organization (also on the print-out)"><input type="checkbox" data-tlfield="org"${L.fields.org ? ' checked' : ''}>Organization</label>
+    <label class="chk tl-rmchk" title="Show each guest's remark (also on the print-out)"><input type="checkbox" data-tlfield="remark"${tlShowRemark(L) ? ' checked' : ''}>Remark</label>
     <label class="chk tl-rmchk" title="Show each guest's OIC (also on the print-out)"><input type="checkbox" data-tlfield="oic"${L.fields.oic ? ' checked' : ''}>OIC</label>
     <label class="chk tl-rmchk" title="Show each guest's dietary instruction (also on the print-out)"><input type="checkbox" data-tlfield="dietary"${L.fields.dietary ? ' checked' : ''}>Dietary</label>
     <span class="tl-zoomer"><button data-tl="zout" title="Zoom out">−</button><span id="tlZoom">${Math.round(ui.tlView.k * 100)}%</span><button data-tl="zin" title="Zoom in">+</button><button data-tl="fit" title="Fit all lists">Fit</button></span>` +
