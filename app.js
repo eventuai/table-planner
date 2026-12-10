@@ -58,12 +58,18 @@ function rng(seed) {
     return ((t ^ t >>> 14) >>> 0) / 4294967296;
   };
 }
-function demoData({ plusGuests = true } = {}) {
+/* large: a bigger ballroom with 55 tables (3 VIP + 52 rounds of 12) and about 690 guests.
+   The default demo stays exactly as before (saved demo events are matched against it). */
+function demoData({ plusGuests = true, large = false } = {}) {
   const r = rng(11);
   const pick = a => a[Math.floor(r() * a.length)];
   const FIRST = ['Aaron', 'Bella', 'Calvin', 'Daisy', 'Edwin', 'Fiona', 'Gary', 'Hannah', 'Ivan', 'Jasmine', 'Kelvin', 'Lydia', 'Marcus', 'Natalie', 'Oscar', 'Priscilla', 'Quentin', 'Rachel', 'Samuel', 'Tiffany', 'Vincent', 'Winnie', 'Xavier', 'Yvonne', 'Zachary', 'Angela', 'Brian', 'Cherry', 'Derek', 'Elaine', 'Felix', 'Grace', 'Henry', 'Iris', 'Jason', 'Karen', 'Leon', 'Mandy', 'Nelson', 'Olivia'];
   const LAST = ['Chan', 'Wong', 'Lee', 'Cheung', 'Lau', 'Ng', 'Ho', 'Leung', 'Tang', 'Yip', 'Kwok', 'Lam', 'Tse', 'Fung', 'Choi', 'Mak', 'Ma', 'Lo', 'Yeung', 'Tsang', 'Tam', 'Chow', 'Siu', 'Poon'];
-  const OICS = ['Alice Tan', 'Ben Wong', 'Carmen Lee', 'David Chan', 'Eva Ng', 'Frank Ho'];
+  if (large) {   // more names, so ~690 guests don't all sound alike
+    FIRST.push('Adrian', 'Bonnie', 'Cyrus', 'Doris', 'Eric', 'Flora', 'Gordon', 'Helen', 'Isaac', 'Joyce', 'Kenneth', 'Louisa', 'Matthew', 'Nancy', 'Patrick', 'Queenie', 'Raymond', 'Stella', 'Terence', 'Ursula', 'Victor', 'Wendy', 'Alan', 'Catherine', 'Dennis', 'Emily', 'Gilbert', 'Ivy', 'Justin', 'Kitty');
+    LAST.push('Hui', 'Kong', 'Law', 'Mok', 'Pang', 'Sze', 'Wan', 'Yau', 'Chu', 'Kwan', 'Cheng', 'Lai', 'Shum', 'Tong', 'Wu', 'Yuen');
+  }
+  const OICS = ['Alice Tan', 'Ben Wong', 'Carmen Lee', 'David Chan', 'Eva Ng', 'Frank Ho', ...(large ? ['Gloria Lam', 'Harry Fung', 'Ivy Tsang', 'Jacky Mak'] : [])];
   const ORGS = ['Harbour Bank', 'Pearl Technologies', 'Lion Rock Media', 'Victoria Insurance', 'Peak Properties', 'Jade & Partners LLP', 'Sunrise Medical', 'Kowloon Logistics', 'Golden Bay Hotels', 'City University'];
   const r2 = rng(99);   // separate stream so names / statuses match earlier demo data
   // Every guest has a remark: the group used to plan who sits together. Each table's guests mostly
@@ -76,17 +82,31 @@ function demoData({ plusGuests = true } = {}) {
   const name = () => { let n; do n = `${pick(FIRST)} ${pick(LAST)}`; while (used.has(n)); used.add(n); return n; };
   const t0 = new Date(); t0.setHours(18, 30, 0, 0);
 
-  const boundaries = [{ id: 'b_room', label: 'Grand Ballroom', points: [[60, 40], [1340, 40], [1340, 880], [260, 880], [260, 700], [60, 700]] }];
-  const items = [
+  const boundaries = large
+    ? [{ id: 'b_room', label: 'Grand Ballroom', points: [[60, 40], [2060, 40], [2060, 1500], [60, 1500]] }]
+    : [{ id: 'b_room', label: 'Grand Ballroom', points: [[60, 40], [1340, 40], [1340, 880], [260, 880], [260, 700], [60, 700]] }];
+  const items = large ? [
+    { id: 's_main', kind: 'stage', shape: 'rect', x: 1060, y: 120, w: 640, h: 120, label: 'Main Stage' },
+    { id: 't_vip1', kind: 'table', shape: 'rect', x: 640, y: 300, w: 300, h: 60, label: 'VIP 1', seats: 14 },
+    { id: 't_vip2', kind: 'table', shape: 'rect', x: 1060, y: 300, w: 300, h: 60, label: 'VIP 2', seats: 14 },
+    { id: 't_vip3', kind: 'table', shape: 'rect', x: 1480, y: 300, w: 300, h: 60, label: 'VIP 3', seats: 14 },
+  ] : [
     { id: 's_main', kind: 'stage', shape: 'rect', x: 700, y: 110, w: 440, h: 100, label: 'Main Stage' },
     { id: 't_vip1', kind: 'table', shape: 'rect', x: 520, y: 260, w: 240, h: 60, label: 'VIP 1', seats: 12 },
     { id: 't_vip2', kind: 'table', shape: 'rect', x: 880, y: 260, w: 240, h: 60, label: 'VIP 2', seats: 12 },
   ];
   let n = 1;
+  if (large) {   // 6 rows of rounds: 9, 9, 9, 9, 8, 8 (the short rows centred) = 52
+    [9, 9, 9, 9, 8, 8].forEach((cols, row) => {
+      for (let c = 0; c < cols; c++) { items.push({ id: `t_${n}`, kind: 'table', shape: 'round', x: 260 + (9 - cols) * 100 + c * 200, y: 480 + row * 180, w: 110, h: 110, label: `T${n}`, seats: 12 }); n++; }
+    });
+  } else {
   for (const y of [420, 600, 780]) for (const x of [400, 640, 880, 1120]) {
     items.push({ id: `t_${n}`, kind: 'table', shape: 'round', x, y, w: 100, h: 100, label: `T${n}`, seats: 10 }); n++;
   }
   for (const y of [420, 600]) { items.push({ id: `t_${n}`, kind: 'table', shape: 'round', x: 170, y, w: 100, h: 100, label: `T${n}`, seats: 10 }); n++; }
+  }
+  const nVip = large ? 3 : 2;
 
   const profiles = [1, 0.92, 1, 0.8, 0.55, 1, 0.3, 0.9, 0.7, 1, 0.45, 0.85, 0.2, 1, 0.75, 0.6];
   // Schema 2 facts come from their own random stream, so names, seats and arrivals stay as before.
@@ -111,7 +131,7 @@ function demoData({ plusGuests = true } = {}) {
     for (let k = 0; k < count; k++) {
       const arrived = p === 1 || r() < p;
       const status = arrived ? 'arrived' : (r() < 0.3 ? 'absent' : 'pending');
-      const g = v2({ id: gid(), name: name(), org: orgFor(ti), remark: remarkFor(ti), table: t.id, oic: r() < 0.8 ? oic : pick(OICS), status, type: 'guest', checkedInAt: arrived ? +t0 + Math.floor(r() * 80) * 60000 : null }, ti < 2);
+      const g = v2({ id: gid(), name: name(), org: orgFor(ti), remark: remarkFor(ti), table: t.id, oic: r() < 0.8 ? oic : pick(OICS), status, type: 'guest', checkedInAt: arrived ? +t0 + Math.floor(r() * 80) * 60000 : null }, ti < nVip);
       // some guests bring plus guests (+1, +2, +3): own row, own seat, own QR check-in, sitting next to them
       const prev = guests[guests.length - 1];
       const head = prev && prev.table === t.id ? (prev.main ? guests.find(x => x.id === prev.main) : prev) : null;
@@ -121,17 +141,17 @@ function demoData({ plusGuests = true } = {}) {
     }
   });
   // not seated: two of them have checked in (find them with Unassigned + Checked-in)
-  for (let k = 0; k < 4; k++) guests.push(v2({ id: gid(), name: name(), org: orgFor(k * 3), remark: remarkFor(null), table: null, oic: pick(OICS), status: k < 2 ? 'arrived' : 'pending', type: 'guest', checkedInAt: +t0 + (95 + k * 7) * 60000 }));
+  for (let k = 0; k < (large ? 12 : 4); k++) guests.push(v2({ id: gid(), name: name(), org: orgFor(k * 3), remark: remarkFor(null), table: null, oic: pick(OICS), status: k < (large ? 5 : 2) ? 'arrived' : 'pending', type: 'guest', checkedInAt: +t0 + (95 + k * 7) * 60000 }));
   let si = 1;
-  for (const [pool, c] of [['PA', 8], ['FOHK', 6], ['Staff', 4]]) {
+  for (const [pool, c] of large ? [['PA', 20], ['FOHK', 14], ['Staff', 10]] : [['PA', 8], ['FOHK', 6], ['Staff', 4]]) {
     for (let k = 0; k < c; k++) guests.push(v2({ id: `S${String(si++).padStart(3, '0')}`, name: name(), org: pool === 'Staff' ? 'Event Team' : '', remark: pool, table: null, oic: pick(OICS), status: 'standby', type: 'standby', checkedInAt: null }));
   }
   // dietary instructions from their own random stream, so everything above stays as before
   const r5 = rng(4242);
   const DIETS = ['Vegetarian', 'Vegetarian', 'No beef', 'No beef', 'Halal', 'No seafood', 'Nut allergy', 'Gluten-free', 'Vegan', 'No pork', 'No spicy food', 'Severe shellfish allergy, no shellfish stock'];
   for (const g of guests) g.dietary = g.type !== 'standby' && r5() < 0.14 ? DIETS[Math.floor(r5() * DIETS.length)] : '';
-  items.push(...demoDoors(boundaries));
-  return { schema: 2, eventName: 'Annual Gala Dinner 2026', boundaries, items, guests, doorsSeeded: true, remarksSeeded: true, dietarySeeded: true, demo: plusGuests ? 'plus' : 'noplus' };
+  items.push(...demoDoors(boundaries, large));
+  return { schema: 2, eventName: large ? 'Grand Charity Ball 2026' : 'Annual Gala Dinner 2026', boundaries, items, guests, doorsSeeded: true, remarksSeeded: true, dietarySeeded: true, demo: (plusGuests ? 'plus' : 'noplus') + (large ? '-large' : '') };
 }
 /* Demo with the same room and guest list, but no one seated yet: for practising seat assignment.
    Check-in statuses stay as they are; only the table assignments are cleared. */
@@ -165,11 +185,13 @@ function migrateV2(s) {
   }
   s.schema = 2;
 }
-function demoDoors(boundaries) {
-  const d1 = { id: 'd_main', kind: 'door', shape: 'door', x: 800, y: 880, w: 120, h: 14, angle: 0, swing: 1, label: 'Main Entrance' };
-  const d2 = { id: 'd_side', kind: 'door', shape: 'door', x: 1340, y: 520, w: 80, h: 14, angle: 0, swing: 1, label: 'Side Door' };
-  snapDoorToWall(d1, boundaries); snapDoorToWall(d2, boundaries);
-  return [d1, d2];
+function demoDoors(boundaries, large = false) {
+  const d1 = { id: 'd_main', kind: 'door', shape: 'door', x: large ? 1060 : 800, y: large ? 1500 : 880, w: 120, h: 14, angle: 0, swing: 1, label: 'Main Entrance' };
+  const d2 = { id: 'd_side', kind: 'door', shape: 'door', x: large ? 2060 : 1340, y: large ? 840 : 520, w: 80, h: 14, angle: 0, swing: 1, label: 'Side Door' };
+  const out = [d1, d2];
+  if (large) out.push({ id: 'd_side2', kind: 'door', shape: 'door', x: 60, y: 840, w: 80, h: 14, angle: 0, swing: 1, label: 'Side Door' });
+  out.forEach(d => snapDoorToWall(d, boundaries));
+  return out;
 }
 const blankData = () => ({ schema: 2, eventName: 'New Event', boundaries: [], items: [], guests: [], startedBlank: true });   // chosen on purpose: stays blank after a reload
 
@@ -3330,6 +3352,8 @@ $('#menu').addEventListener('click', e => {
   if (a === 'load-demo-empty') replaceState(demoEmptyTables(), 'Demo loaded: empty tables, no guest assigned yet');
   if (a === 'load-demo-noplus') replaceState(demoData({ plusGuests: false }), 'Demo loaded: guests assigned to tables, no plus guests');
   if (a === 'load-demo-empty-noplus') replaceState(demoEmptyTables({ plusGuests: false }), 'Demo loaded: empty tables, no plus guests');
+  if (a === 'load-demo-large') replaceState(demoData({ large: true }), 'Large demo loaded: 55 tables, guests assigned');
+  if (a === 'load-demo-large-empty') replaceState(demoEmptyTables({ large: true }), 'Large demo loaded: 55 tables, no guest assigned yet');
   if (a === 'clear-all') replaceState(blankData(), 'Blank event — switch to Design to draw the room');
 });
 $('#fileInput').addEventListener('change', async e => {
