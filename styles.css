@@ -155,6 +155,7 @@ select.btn { padding-right: 6px; }
 .legend { position: absolute; left: 12px; bottom: 12px; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; background: rgba(255,255,255,.94); border: 1px solid var(--line); border-radius: 10px; padding: 7px 11px; font-size: 11.5px; color: #475467; max-width: calc(100% - 210px); }
 .legend span { display: inline-flex; align-items: center; gap: 5px; }
 .legend .sep { width: 1px; height: 14px; background: var(--line); }
+.legend .lg-h { font-weight: 600; color: #344054; }
 .sw { width: 12px; height: 12px; border-radius: 50%; border: 2px solid; display: inline-block; }
 .sw.c-green, .dot.c-green { background: var(--green-bg); border-color: var(--green); }
 .sw.c-blue, .dot.c-blue { background: var(--blue-bg); border-color: var(--blue); }
