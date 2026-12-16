@@ -719,9 +719,9 @@ body.resizing, body.resizing * { user-select: none !important; cursor: var(--res
 .pr-none { padding: 2mm; color: #555; }
 
 /* seats: the Seat column, and arranging seats by dragging (table lists in seat order, guest list of one table) */
-.c-seat { width: 40px; text-align: center; font-variant-numeric: tabular-nums; font-weight: 600; color: #344054; }
+.c-seat { width: 40px; text-align: center; font-variant-numeric: tabular-nums; }
+td.c-seat { color: #98a2b3; }   /* every seat number in the same grey, arranged or not (like the table lists) */
 th.c-seat { text-align: center; }
-.c-seat .auto { color: #98a2b3; font-weight: 400; }
 #guestTbody tr.seatrow td { height: 30px; background: #fcfcfd; }
 #guestTbody tr.seatrow .seat-empty { display: inline-flex; align-items: center; gap: 8px; color: #b8bfcb; font-style: italic; font-size: 12.5px; }
 #guestTbody tr.seatrow .sdot { width: 9px; height: 9px; border-radius: 50%; border: 1.5px dashed #d0d5dd; }
