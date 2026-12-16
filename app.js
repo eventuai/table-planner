@@ -287,13 +287,15 @@ const ui = {
   tab: 'guests', filter: 'all', group: 'all', org: 'all', remark: 'all', query: '', terms: [],
   sort: { key: 'id', dir: 1 },
   tableSort: { key: 'seat', dir: 1 },   // the guest list's sort while it shows one table
-  draft: null, dropTarget: null, visibleIds: [], dotPos: new Map(),
+  draft: null, dropTarget: null, dropSeat: null, visibleIds: [], dotPos: new Map(),   // dropSeat: { tid, i } seat under dragged guests
   // working list: a scratch list of guests for easy selection
   workSort: { key: null, dir: 1 },
   workF: { open: false, q: '', terms: [], status: 'all', statuses: [], table: '', org: 'all' }, workVisibleIds: [],
   work: [], workOpen: prefs.workOpen ?? VIEW_DEFAULTS.workOpen, workH: prefs.workH || VIEW_DEFAULTS.workH, workW: prefs.workW || VIEW_DEFAULTS.workW,
   listZoom: Math.min(1, prefs.listZoom || 1), workZoom: Math.min(1, prefs.workZoom || 1),   // guest list / working list zoom (100% at most)
+  fcMin: !!prefs.fcMin,                // the table card on the floor plan shrunk to its header
   showTime: prefs.showTime ?? false,   // checked-in time in the guest lists (hidden by default)
+  showSeat: prefs.showSeat ?? true,    // the Seat column in the guest lists (shown by default)
   tlOpen: prefs.tlOpen ?? VIEW_DEFAULTS.tlOpen, tlH: prefs.tlH || defaultTlH(),   // table lists under the map
   printOrient: prefs.printOrient === 'portrait' ? 'portrait' : 'landscape',          // A3 print-out of the table lists
   tlView: savedView.tl ? { set: true, ...savedView.tl } : { set: false, x: 12, y: 12, k: 1 },   // pan / zoom of the table lists canvas
@@ -311,7 +313,7 @@ function save() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => { try { localStorage.setItem(STORE_KEY, snapshot()); } catch { /* quota */ } }, 150);
 }
-const savePrefs = () => localStorage.setItem(PREF_KEY, JSON.stringify({ mode: ui.mode, split: ui.split, workOpen: ui.workOpen, workH: ui.workH, workW: ui.workW, showTime: ui.showTime, listZoom: ui.listZoom, workZoom: ui.workZoom, tipsShown: !ui.hintHidden, tlOpen: ui.tlOpen, tlH: ui.tlH, printOrient: ui.printOrient }));
+const savePrefs = () => localStorage.setItem(PREF_KEY, JSON.stringify({ mode: ui.mode, split: ui.split, workOpen: ui.workOpen, workH: ui.workH, workW: ui.workW, showTime: ui.showTime, showSeat: ui.showSeat, listZoom: ui.listZoom, workZoom: ui.workZoom, tipsShown: !ui.hintHidden, fcMin: ui.fcMin, tlOpen: ui.tlOpen, tlH: ui.tlH, printOrient: ui.printOrient }));
 const saveWork = () => localStorage.setItem(WORK_KEY, JSON.stringify(ui.work));
 /* The map and table lists views (pan + zoom) survive a reload. The map keeps its zoom and the world point
    at its centre, so a different window size still shows the same spot. Saved a moment after the last change. */
@@ -454,16 +456,37 @@ function seatSlots(gs, seats) {
   for (const g of rest) { while (slots[j]) j++; slots[j] = g; }
   return slots;
 }
-/* Put guests at a table starting at seat slot `at` (0-based), shifting the guests there along into the
-   nearest empty seats, then write every seat number at that table down. Guests from other tables move here. */
-function seatGuests(ids, tid, at) {
+/* Put guests at a table starting at seat slot `at` (0-based), then write every seat number at that table down.
+   Guests from other tables move here.
+   mode 'insert' (the lists): they go in just there and the guests from there on shift along into the nearest
+     empty seats (an empty seat dropped on with one guest is simply taken).
+   mode 'place' (the map): they land exactly on the seat dropped on (and the ones after it); whoever sat there
+     takes the seat the guest came from at this table (a swap), else the nearest empty seat. */
+function seatGuests(ids, tid, at, mode = 'insert') {
   const m = gmap(), s = stats.get(tid);
   const movers = ids.map(id => m.get(id)).filter(g => g && !listHidden(g));
   if (!s || !movers.length) return;
   const mv = new Set(movers);
   const slots = s.slots.map(g => (g && mv.has(g) ? null : g));
   at = clamp(at, 0, slots.length);
-  if (slots[at] === null && movers.length === 1) slots[at] = movers[0];   // an empty seat: just sit there
+  const bumped = [];
+  if (mode === 'place') {
+    const left = movers.map(g => s.slots.indexOf(g));
+    movers.forEach((g, k) => {
+      const i = at + k;
+      while (slots.length <= i) slots.push(null);
+      if (slots[i]) bumped.push({ g: slots[i], from: i, to: left[k] });
+      slots[i] = g;
+    });
+    for (const b of bumped) {
+      let i = b.to >= 0 && !slots[b.to] ? b.to : -1;
+      for (let d = 1; i < 0 && d < slots.length; d++) {     // the nearest empty seat
+        if (b.from + d < slots.length && !slots[b.from + d]) i = b.from + d;
+        else if (b.from - d >= 0 && !slots[b.from - d]) i = b.from - d;
+      }
+      if (i < 0) slots.push(b.g); else slots[i] = b.g;
+    }
+  } else if (slots[at] === null && movers.length === 1) slots[at] = movers[0];   // an empty seat: just sit there
   else {
     slots.splice(at, 0, ...movers);
     // take out as many empty seats as guests were put in: the nearest after them first, then before
@@ -479,7 +502,8 @@ function seatGuests(ids, tid, at) {
   const changed = [...before].filter(([id, k]) => { const g = m.get(id); return `${g.table}|${g.seatNo}` !== k; }).length;
   if (!changed) { hist.undo.pop(); return; }
   const lbl = tableLabel(tid), ns = stats.get(tid);
-  const msg = moved ? `Moved ${plural(moved, 'guest')} → ${lbl}, seat ${movers[0].seatNo}` : movers.length === 1 ? `${movers[0].name} → seat ${movers[0].seatNo} at ${lbl}` : `Seated ${plural(movers.length, 'guest')} at ${lbl} from seat ${movers[0].seatNo}`;
+  let msg = moved ? `Moved ${plural(moved, 'guest')} → ${lbl}, seat ${movers[0].seatNo}` : movers.length === 1 ? `${movers[0].name} → seat ${movers[0].seatNo} at ${lbl}` : `Seated ${plural(movers.length, 'guest')} at ${lbl} from seat ${movers[0].seatNo}`;
+  if (bumped.length === 1 && movers.length === 1) msg += ` · ${bumped[0].g.name} → seat ${bumped[0].g.seatNo}`;
   toast(ns?.over ? `${msg} · OVER capacity by ${ns.over}` : msg, { undo: true, warn: !!ns?.over });
 }
 
@@ -631,7 +655,7 @@ function renderHeader() {
 }
 
 function hintText() {
-  if (ui.mode === 'live') return 'Click table = focus (filters the list) · Shift/⌘-click = choose several tables · double-click table = select its guests · double-click seat = select all with that status · drag empty space = lasso seats · Space + drag = pan · drag seats onto a table to move';
+  if (ui.mode === 'live') return 'Click table = focus (filters the list) · Shift/⌘-click = choose several tables · double-click table = select its guests · double-click seat = select all with that status · drag empty space = lasso seats · Space + drag = pan · drag seats onto a table to move, or onto a seat to sit there (swaps with whoever sat there)';
   switch (ui.tool) {
     case 'boundary': return ui.draft ? 'Click to add corners · click the first point, double-click or Enter to finish · Esc to cancel' : 'Drag to draw a rectangular area, or click to start a custom shape';
     case 'round': case 'rect': case 'stage': return 'Click on the floor to place · Esc to cancel';
@@ -683,6 +707,25 @@ function seatPositions(t, n) {
     }
   }
   return out;
+}
+
+/* The seat nearest a map point (world units), if one is close enough to drop guests on: { tid, i } (i 0-based). */
+function seatAt(p) {
+  const R = clamp(9 / ui.view.k, 10, 18);   // about 9px on screen, but zoomed far out the table itself stays a target
+  let best = null;
+  for (const t of tables()) {
+    if (Math.abs(p.x - t.x) > t.w / 2 + 20 + R || Math.abs(p.y - t.y) > t.h / 2 + 20 + R) continue;
+    const s = stats.get(t.id);
+    seatPositions(t, Math.max(t.seats, s.assigned)).forEach(([x, y], i) => {
+      const d = Math.hypot(x - p.x, y - p.y);
+      if (d < R && (!best || d < best.d)) best = { tid: t.id, i, d };
+    });
+  }
+  return best && { tid: best.tid, i: best.i };
+}
+function setDropSeat(seat) {
+  const a = ui.dropSeat, same = a === seat || (a && seat && a.tid === seat.tid && a.i === seat.i);
+  if (!same) { ui.dropSeat = seat; renderMapSoon(); }
 }
 
 function pointInPoly([x, y], P) {
@@ -788,8 +831,10 @@ function renderMap() {
     if (focusIds().includes(t.id)) h += shapeMarkup(t, 'ring', 26);
     h += shapeMarkup(t, 'top');
     const n = Math.max(t.seats, s.assigned);
+    const dropI = ui.dropSeat?.tid === t.id ? ui.dropSeat.i : -1;
     seatPositions(t, n).forEach(([x, y], i) => {
       const g = s.slots[i];
+      if (i === dropI) h += `<circle class="seat-drop" cx="${x}" cy="${y}" r="11"/>`;
       if (!g) { h += `<circle class="seat empty" cx="${x}" cy="${y}" r="5.5"/>`; return; }
       ui.dotPos.set(g.id, [x, y]);
       const c = ['seat', `st-${g.status}`];
@@ -884,13 +929,14 @@ function renderFocusCard() {
   const el = $('#focusCard');
   const t = ui.focusTable && ui.focusTable !== '__none' ? itemById(ui.focusTable) : null;
   if (!t || ui.mode === 'design') { el.hidden = true; return; }
+  el.classList.toggle('min', ui.fcMin);     // shrunk: only the header row (name + status) shows
   if (ui.focusMore.length) {                       // several tables chosen: one combined card
     const ss = focusIds().map(id => stats.get(id)).filter(Boolean);
     const sum = k => ss.reduce((n, x) => n + x[k], 0);
     const guests = ss.flatMap(x => x.guests), missing = sum('missing');
     el.hidden = false;
     el.innerHTML = `
-    <div class="fc-head"><b>${ss.length} tables</b><span class="pill ${missing ? 'c-blue' : 'c-green'}">${missing ? `${missing} missing` : 'All checked-in'}</span><button class="x" data-fc="close" title="Clear focus">×</button></div>
+    <div class="fc-head"><button class="fc-toggle" data-fc="min" title="${ui.fcMin ? 'Expand' : 'Shrink'}">▾</button><b data-fc="min">${ss.length} tables</b><span class="pill ${missing ? 'c-blue' : 'c-green'}">${missing ? `${missing} missing` : 'All checked-in'}</span><button class="x" data-fc="close" title="Clear focus">×</button></div>
     <div class="fc-tables">${focusIds().map(id => `<span>${esc(tableLabel(id))}</span>`).join('')}</div>
     <div class="fc-stats">
       <div><b>${sum('seats')}</b><span>seats</span></div>
@@ -912,7 +958,7 @@ function renderFocusCard() {
   const label = { green: 'All checked-in', blue: `${s.missing} missing`, red: `${s.missing} missing`, none: 'No guests' }[s.color];
   el.hidden = false;
   el.innerHTML = `
-    <div class="fc-head"><span class="dot c-${s.color}"></span><b>${esc(t.label)}</b><span class="pill c-${s.color}">${label}</span><button class="x" data-fc="close" title="Clear focus">×</button></div>
+    <div class="fc-head"><button class="fc-toggle" data-fc="min" title="${ui.fcMin ? 'Expand' : 'Shrink'}">▾</button><span class="dot c-${s.color}"></span><b data-fc="min">${esc(t.label)}</b><span class="pill c-${s.color}">${label}</span><button class="x" data-fc="close" title="Clear focus">×</button></div>
     <div class="fc-stats">
       <div><b>${s.seats}</b><span>seats</span></div>
       <div><b>${s.arrived}</b><span>checked in</span></div>
@@ -2306,14 +2352,22 @@ window.addEventListener('pointermove', e => {
       const trash = el?.closest?.('.tl-trash');
       TRASHES.forEach(t => t.classList.toggle('over', t === trash));
       drag.toTrash = !!trash;
-      const tlEl = trash ? null : el?.closest?.('#tlGrid [data-tl-table]');
-      const tid = trash ? null : el?.closest?.('[data-table]')?.dataset.table || tlEl?.dataset.tlTable || null;
-      tlMarkDrop(tlEl);
+      const onMap = !trash && !!el?.closest?.('#svg');
+      const seat = onMap ? seatAt(p) : null;
+      setDropSeat(seat);
+      // a seat row in the table lists (seat order) takes them there, like a list drag
+      const tlLi = trash ? null : el?.closest?.('#tlGrid ul[data-tl-seats] > li[data-seat]');
+      const tlEl = trash || tlLi ? null : el?.closest?.('#tlGrid [data-tl-table], #tlGrid ul[data-tl-seats]');
+      const tid = trash ? null : seat?.tid || el?.closest?.('[data-table]')?.dataset.table || tlLi?.parentElement.dataset.tlSeats || tlEl?.dataset.tlTable || tlEl?.dataset.tlSeats || null;
+      if (tlLi) { const r = tlLi.getBoundingClientRect(); tlMarkDrop(tlLi, tlLi.classList.contains('empty') ? 'drop' : e.clientY < r.top + r.height / 2 ? 'drop-before' : 'drop-after'); }
+      else tlMarkDrop(tlEl);
+      drag.tlSeat = tlLi ? +tlLi.dataset.seat + (tlLi.classList.contains('drop-after') ? 1 : 0) : null;
       if (tid !== ui.dropTarget) { ui.dropTarget = tid; renderMapSoon(); }
       drag.toWork = !trash && !!el?.closest?.('#workPanel');
       workPanel.classList.toggle('drop', drag.toWork);
       ghost.hidden = false;
-      ghost.textContent = drag.toTrash ? `Unassign ${plural(ui.sel.size, 'guest')}` : drag.toWork ? `Add ${plural(ui.sel.size, 'guest')} to working list` : `Move ${plural(ui.sel.size, 'guest')}${tid ? ` → ${tableLabel(tid)}` : ''}`;
+      const seatNo = seat ? seat.i + 1 : drag.tlSeat != null ? null : 0;
+      ghost.textContent = drag.toTrash ? `Unassign ${plural(ui.sel.size, 'guest')}` : drag.toWork ? `Add ${plural(ui.sel.size, 'guest')} to working list` : `Move ${plural(ui.sel.size, 'guest')}${tid ? ` → ${tableLabel(tid)}${seatNo ? `, seat ${seatNo}` : ''}` : ''}`;
       ghost.style.transform = `translate(${e.clientX + 14}px, ${e.clientY + 12}px)`;
       break;
     }
@@ -2355,10 +2409,12 @@ window.addEventListener('pointerup', () => {
       $('#ghost').hidden = true;
       tlMarkDrop(null);
       showTlTrash(false);
-      const tid = ui.dropTarget;
-      ui.dropTarget = null;
+      const tid = ui.dropTarget, seat = ui.dropSeat;
+      ui.dropTarget = null; ui.dropSeat = null;
       workPanel.classList.remove('drop');
       if (d.moved && d.toTrash) unassignGuests([...ui.sel]);
+      else if (d.moved && seat) seatGuests([...ui.sel], seat.tid, seat.i, 'place');
+      else if (d.moved && tid && d.tlSeat != null) seatGuests([...ui.sel], tid, d.tlSeat);
       else if (d.moved && d.toWork) { addToWork([...ui.sel], 'from map'); renderMapSoon(); }
       else if (d.moved && tid) moveGuests([...ui.sel], tid);
       else if (!d.moved && d.collapse) { ui.sel = new Set([d.collapse]); syncSelection(); }
@@ -2393,17 +2449,20 @@ svg.addEventListener('dragover', e => {
   if (!e.dataTransfer.types.includes(DND)) return;
   e.preventDefault();
   e.dataTransfer.dropEffect = 'move';
-  const tid = e.target.closest?.('[data-table]')?.dataset.table || null;
+  const seat = seatAt(toWorld(e));
+  setDropSeat(seat);
+  const tid = seat?.tid || e.target.closest?.('[data-table]')?.dataset.table || null;
   if (tid !== ui.dropTarget) { ui.dropTarget = tid; renderMapSoon(); }
 });
-svg.addEventListener('dragleave', e => { if (!svg.contains(e.relatedTarget)) { ui.dropTarget = null; renderMapSoon(); } });
+svg.addEventListener('dragleave', e => { if (!svg.contains(e.relatedTarget)) { ui.dropTarget = null; ui.dropSeat = null; renderMapSoon(); } });
 svg.addEventListener('drop', e => {
   e.preventDefault();
   let ids = [];
   try { ids = JSON.parse(e.dataTransfer.getData(DND) || '[]'); } catch { /* ignore */ }
-  const tid = ui.dropTarget;
-  ui.dropTarget = null;
-  if (tid && ids.length) moveGuests(ids, tid); else renderMapSoon();
+  const tid = ui.dropTarget, seat = ui.dropSeat;
+  ui.dropTarget = null; ui.dropSeat = null;
+  if (seat && ids.length) seatGuests(ids, seat.tid, seat.i, 'place');
+  else if (tid && ids.length) moveGuests(ids, tid); else renderMapSoon();
 });
 
 /* + / − step through these zoom levels. A map sitting on one of them was zoomed on purpose,
@@ -2461,6 +2520,7 @@ $('#props').addEventListener('click', e => {
 $('#focusCard').addEventListener('click', e => {
   const a = e.target.closest('[data-fc]')?.dataset.fc;
   if (a === 'close') setFocus(null);
+  if (a === 'min') { ui.fcMin = !ui.fcMin; savePrefs(); renderFocusCard(); }
   if (a === 'selall') selectTableGuests(focusIds(), false);
   if (a === 'work') tableToWork(focusIds());
 });
@@ -2825,8 +2885,12 @@ $('#workClear').addEventListener('click', () => {
   ui.work = []; saveWork(); render();
   toast(`Cleared working list (${plural(n, 'guest')})`, { undo: true });
 });
-const applyShowTime = () => { $('#showTimeToggle').checked = ui.showTime; $('#guestsView').classList.toggle('show-time', ui.showTime); };
+const applyShowTime = () => {     // the Show checked-in time / Show seat checkboxes (both guest lists)
+  $('#showTimeToggle').checked = ui.showTime; $('#guestsView').classList.toggle('show-time', ui.showTime);
+  $('#showSeatToggle').checked = ui.showSeat; $('#guestsView').classList.toggle('hide-seat', !ui.showSeat);
+};
 $('#showTimeToggle').addEventListener('change', e => { ui.showTime = e.target.checked; savePrefs(); applyShowTime(); });
+$('#showSeatToggle').addEventListener('change', e => { ui.showSeat = e.target.checked; savePrefs(); applyShowTime(); });
 applyShowTime();
 $('#ckWork').addEventListener('change', e => {
   ui.lastList = 'work';
@@ -2923,7 +2987,7 @@ function resetView() {
   const d = VIEW_DEFAULTS;
   Object.assign(ui, {
     split: d.split, tlOpen: d.tlOpen, tlH: defaultTlH(), workOpen: d.workOpen, workH: d.workH, workW: d.workW,
-    listZoom: 1, workZoom: 1, showTime: false, hintHidden: true,
+    listZoom: 1, workZoom: 1, showTime: false, showSeat: true, hintHidden: true,
     selItem: null, focusTable: null, focusMore: [], filter: 'all', fStatuses: [], followOmit: [],
     group: 'all', org: 'all', remark: 'all', query: '', terms: [], sort: { key: 'id', dir: 1 },
     workSort: { key: null, dir: 1 },
@@ -3190,7 +3254,7 @@ function cancelMapDrag() {
   drag = null;
   svg.classList.remove('grabbing');
   if (d.type === 'marquee') { ui.sel = d.base; syncSelection(); }
-  else if (d.type === 'guests') { $('#ghost').hidden = true; tlMarkDrop(null); showTlTrash(false); ui.dropTarget = null; workPanel.classList.remove('drop'); }
+  else if (d.type === 'guests') { $('#ghost').hidden = true; tlMarkDrop(null); showTlTrash(false); ui.dropTarget = null; ui.dropSeat = null; workPanel.classList.remove('drop'); }
   else if (d.moved && ['move', 'resize', 'vertex'].includes(d.type)) afterChange();
   renderMapSoon();
 }
@@ -3250,7 +3314,7 @@ for (const trash of TRASHES) {
     e.preventDefault(); e.stopPropagation();
     e.dataTransfer.dropEffect = 'move';
     tlMarkDrop(null);
-    if (ui.dropTarget) { ui.dropTarget = null; renderMapSoon(); }
+    if (ui.dropTarget || ui.dropSeat) { ui.dropTarget = null; ui.dropSeat = null; renderMapSoon(); }
     trash.classList.add('over');
   });
   trash.addEventListener('dragleave', e => { if (!trash.contains(e.relatedTarget)) trash.classList.remove('over'); });

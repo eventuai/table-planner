@@ -28,7 +28,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
 button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 [hidden] { display: none !important; }
-.mono, .c-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.mono, td.c-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 
 /* ---------- buttons ---------- */
 .btn {
@@ -128,6 +128,7 @@ select.btn { padding-right: 6px; }
 .seat.sel { stroke: var(--accent); stroke-width: 4.5; }
 .seat.cut { opacity: .35; }
 .seat:hover { stroke: var(--accent); stroke-width: 3; }
+.seat-drop { fill: var(--accent-bg); stroke: var(--accent); stroke-width: 2.5; pointer-events: none; }
 
 .selbox { fill: none; stroke: var(--accent); stroke-width: 1.2; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; pointer-events: none; }
 .handle { fill: #fff; stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; cursor: nwse-resize; }
@@ -183,7 +184,11 @@ select.btn { padding-right: 6px; }
 .props-actions { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 2px; }
 
 .fc-head { display: flex; align-items: center; gap: 8px; }
-.fc-head b { font-size: 15px; flex: 1; }
+.fc-head b { font-size: 15px; flex: 1; cursor: pointer; }
+.fc-toggle { border: 0; background: none; font-size: 13px; width: 16px; padding: 0; margin-right: -4px; color: var(--muted); transition: transform .15s; }
+.focus-card.min { width: auto; min-width: 150px; max-width: 236px; padding: 8px 10px; }
+.focus-card.min > :not(.fc-head) { display: none; }
+.focus-card.min .fc-toggle { transform: rotate(-90deg); }
 .fc-head .x { border: 0; background: none; font-size: 18px; color: var(--muted); line-height: 1; padding: 0 2px; }
 .dot { width: 12px; height: 12px; border-radius: 50%; border: 2px solid; display: inline-block; flex: none; }
 .fc-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; text-align: center; }
@@ -241,7 +246,7 @@ table.grid { width: 100%; border-collapse: separate; border-spacing: 0; }
 @keyframes flash { 0%, 40% { background: #bbf7d0; } }
 .c-ck { width: 30px; }
 .c-id { width: 80px; color: #475467; }
-th.c-id { font-family: inherit; font-size: inherit; white-space: nowrap; }
+th.c-id { white-space: nowrap; }
 .c-table { width: 128px; }
 .c-oic { width: 96px; color: #475467; overflow: hidden; text-overflow: ellipsis; max-width: 96px; }
 .c-status { width: 88px; }
@@ -262,6 +267,7 @@ mark { background: #fef08a; color: inherit; border-radius: 2px; padding: 0 1px; 
 .mini:hover { background: var(--green); color: #fff; }
 .time { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 #guestsView:not(.show-time) .time { display: none; }
+#guestsView.hide-seat .c-seat { display: none; }
 .show-time-toggle { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; cursor: pointer; user-select: none; }
 .grouprow td { background: #f8fafc !important; height: 32px; font-size: 12px; border-top: 1px solid var(--line); }
 .grouprow b { font-size: 12.5px; }
@@ -423,10 +429,10 @@ td.c-name .org { font-size: 11px; font-weight: 400; color: #667085; line-height:
 #guestsView.side > #groupChips { grid-row: 3; }
 #guestsView.side > #actionbar { grid-row: 4; }
 #guestsView.side > #listWrap { grid-row: 5; }
-#guestsView.side > #workResizer { grid-column: 2; grid-row: 1 / 6; width: 7px; height: auto; cursor: col-resize; border-top: 0; border-left: 1px solid var(--line-2); }
+#guestsView.side > #workResizer { grid-column: 2; grid-row: 1 / 7; width: 7px; height: auto; cursor: col-resize; border-top: 0; border-left: 1px solid var(--line-2); }
 #guestsView.side > #workResizer::after { left: 2px; top: 50%; width: 3px; height: 36px; margin: -18px 0 0; }
-#guestsView.side > #workPanel { grid-column: 3; grid-row: 1 / 6; min-height: 0; }
-#guestsView.side > #listFoot { grid-row: 6; grid-column: 1 / -1; }
+#guestsView.side > #workPanel { grid-column: 3; grid-row: 1 / 7; min-height: 0; }
+#guestsView.side > #listFoot { grid-row: 6; }   /* under the guest list only: it sums up that list */
 /* the guest list's zoom bar: bottom of the list's row (unplaced, it fell into the empty row of the hidden group chips) */
 #guestsView.side > .lz-anchor { grid-row: 5; align-self: end; }
 #guestsView.side.work-collapsed { grid-template-columns: minmax(0, 1fr) 0 auto; }
