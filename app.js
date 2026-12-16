@@ -21,6 +21,8 @@ const MOD = IS_MAC ? '⌘' : 'Ctrl+';
 /* Guest record (schema 2). The planner keeps the check-in system's facts and works out the
    display status from them (deriveStatus); `status` and `checkedInAt` are never saved.
      id, name, org, remark, oic, table, type: 'guest' | 'standby'   planner-owned
+     seat: null | number              planner-owned: seat number at the table (1 = first seat); cleared when
+                                      the table changes (see seatSlots)
      dietary: text                    dietary instruction from the guest data; not shown in the guest list,
                                       only in the table lists (optional column) and their A3 print-out
      main: null | guest id            a plus guest: one row and one seat each, linked to the main guest;
@@ -284,6 +286,7 @@ const ui = {
   view: { x: 0, y: 0, k: 1 },
   tab: 'guests', filter: 'all', group: 'all', org: 'all', remark: 'all', query: '', terms: [],
   sort: { key: 'id', dir: 1 },
+  tableSort: { key: 'seat', dir: 1 },   // the guest list's sort while it shows one table
   draft: null, dropTarget: null, visibleIds: [], dotPos: new Map(),
   // working list: a scratch list of guests for easy selection
   workSort: { key: null, dir: 1 },
@@ -301,7 +304,7 @@ try { ui.work = JSON.parse(localStorage.getItem(WORK_KEY)) || []; } catch { ui.w
 const hist = { undo: [], redo: [] };
 
 /* status / checkedInAt are worked out from the guest's facts on every render: never saved or kept in undo */
-const DERIVED = new Set(['status', 'checkedInAt']);
+const DERIVED = new Set(['status', 'checkedInAt', 'seatNo']);
 const snapshot = space => JSON.stringify(state, function (k, v) { return DERIVED.has(k) && this && Array.isArray(this.checkins) ? undefined : v; }, space);
 let saveTimer;
 function save() {
@@ -429,9 +432,55 @@ function deriveAll() {
   for (const g of state.guests) {
     if (!Array.isArray(g.checkins)) g.checkins = [];
     g.status = deriveStatus(g, byId);
+    g.seatNo = null;
     const ts = g.checkins.map(c => c.at).filter(Boolean);
     g.checkedInAt = ts.length ? Math.min(...ts) : null;
   }
+}
+
+/* ---------- seats ----------
+   g.seat is the guest's seat number at their table (1 = the first seat, the same order the seats go round
+   the table on the map), or null when not arranged yet. Moving a guest to another table clears it.
+   seatSlots lays a table out: one slot per seat (more when over capacity). Guests with a seat number sit
+   there; anyone without one (or whose seat is taken / past the end) fills the free seats in guest ID order.
+   g.seatNo (worked out, not saved) is where the guest ends up. */
+function seatSlots(gs, seats) {
+  const n = Math.max(seats, gs.length), slots = Array(n).fill(null), rest = [];
+  for (const g of gs) {
+    const i = Number.isInteger(g.seat) ? g.seat - 1 : -1;
+    if (i >= 0 && i < n && !slots[i]) slots[i] = g; else rest.push(g);
+  }
+  let j = 0;
+  for (const g of rest) { while (slots[j]) j++; slots[j] = g; }
+  return slots;
+}
+/* Put guests at a table starting at seat slot `at` (0-based), shifting the guests there along into the
+   nearest empty seats, then write every seat number at that table down. Guests from other tables move here. */
+function seatGuests(ids, tid, at) {
+  const m = gmap(), s = stats.get(tid);
+  const movers = ids.map(id => m.get(id)).filter(g => g && !listHidden(g));
+  if (!s || !movers.length) return;
+  const mv = new Set(movers);
+  const slots = s.slots.map(g => (g && mv.has(g) ? null : g));
+  at = clamp(at, 0, slots.length);
+  if (slots[at] === null && movers.length === 1) slots[at] = movers[0];   // an empty seat: just sit there
+  else {
+    slots.splice(at, 0, ...movers);
+    // take out as many empty seats as guests were put in: the nearest after them first, then before
+    let drop = movers.length;
+    for (let i = at + movers.length; i < slots.length && drop; ) if (slots[i] === null) { slots.splice(i, 1); drop--; } else i++;
+    for (let i = at - 1; i >= 0 && drop; i--) if (slots[i] === null) { slots.splice(i, 1); drop--; }
+  }
+  const before = new Map(s.guests.concat(movers).map(g => [g.id, `${g.table}|${g.seatNo}`]));
+  const moved = movers.filter(g => g.table !== tid).length;
+  pushUndo();
+  slots.forEach((g, i) => { if (g) { g.table = tid; g.seat = i + 1; } });
+  afterChange();
+  const changed = [...before].filter(([id, k]) => { const g = m.get(id); return `${g.table}|${g.seatNo}` !== k; }).length;
+  if (!changed) { hist.undo.pop(); return; }
+  const lbl = tableLabel(tid), ns = stats.get(tid);
+  const msg = moved ? `Moved ${plural(moved, 'guest')} → ${lbl}, seat ${movers[0].seatNo}` : movers.length === 1 ? `${movers[0].name} → seat ${movers[0].seatNo} at ${lbl}` : `Seated ${plural(movers.length, 'guest')} at ${lbl} from seat ${movers[0].seatNo}`;
+  toast(ns?.over ? `${msg} · OVER capacity by ${ns.over}` : msg, { undo: true, warn: !!ns?.over });
 }
 
 function computeStats() {
@@ -441,10 +490,12 @@ function computeStats() {
   for (const g of state.guests) {
     if (listHidden(g)) continue;   // keeps its table, but takes no seat on the map or in the table lists
     const s = g.table && stats.get(g.table);
-    if (s) { s.assigned++; s[g.status]++; s.guests.push(g); } else if (g.table) g.table = null;
+    if (s) { s.assigned++; s[g.status]++; s.guests.push(g); } else if (g.table) { g.table = null; g.seat = null; }
   }
   for (const s of stats.values()) {
     s.guests.sort((a, b) => natCmp(a.id, b.id));
+    s.slots = seatSlots(s.guests, s.seats);
+    s.slots.forEach((g, i) => { if (g) g.seatNo = i + 1; });
     s.missing = s.assigned - s.arrived;
     s.empty = Math.max(0, s.seats - s.arrived);
     s.over = Math.max(0, s.assigned - s.seats);
@@ -511,6 +562,13 @@ const chipMatch = (g, k, grp) => k === 'standby' ? inPool(g, grp) : chipKey(g) =
 const inFollowup = g => g.type !== 'standby' && chipKey(g) !== 'arrived' && !ui.followOmit.includes(chipKey(g));
 
 const listGuests = () => state.guests.filter(g => !listHidden(g));
+/* The guest list filtered to one table keeps its own sort, seat order by default (not guest ID). In seat
+   order, rows can be dragged up and down to arrange the seats, and the table's empty seats are listed too
+   (when no other filter hides anyone). */
+const oneTable = () => ui.focusTable && ui.focusTable !== '__none' && !ui.focusMore.length && stats.has(ui.focusTable) ? ui.focusTable : null;
+const listSort = () => oneTable() ? ui.tableSort : ui.sort;
+const arrangeTable = () => { const s = listSort(); return oneTable() && s.key === 'seat' && s.dir > 0 && ui.filter !== 'followup' ? oneTable() : null; };
+const listUnfiltered = () => ui.filter === 'all' && ui.org === 'all' && ui.remark === 'all' && !ui.terms.length;
 function visibleGuests() {
   let gs = listGuests();
   const f = ui.focusTable;
@@ -526,7 +584,7 @@ function visibleGuests() {
   if (ui.org !== 'all') gs = gs.filter(g => (g.org || '') === ui.org);
   if (ui.remark !== 'all') gs = gs.filter(g => remarkMatch(g, ui.remark));
   if (ui.terms.length) gs = gs.filter(g => matchGuest(g, ui.terms));
-  gs = sortGuests(gs, ui.sort);
+  gs = sortGuests(gs, listSort());
   if (ui.filter === 'followup') gs.sort((a, b) => natCmp(a.oic || '￿', b.oic || '￿'));
   return gs;
 }
@@ -731,7 +789,7 @@ function renderMap() {
     h += shapeMarkup(t, 'top');
     const n = Math.max(t.seats, s.assigned);
     seatPositions(t, n).forEach(([x, y], i) => {
-      const g = s.guests[i];
+      const g = s.slots[i];
       if (!g) { h += `<circle class="seat empty" cx="${x}" cy="${y}" r="5.5"/>`; return; }
       ui.dotPos.set(g.id, [x, y]);
       const c = ['seat', `st-${g.status}`];
@@ -1021,6 +1079,7 @@ function rowHTML(g, opts, cutSet, workSet, inWorkTable) {
     <td class="c-name" title="${esc(g.name + (g.org ? `\n${g.org}` : ''))}"><div class="nm">${hl(g.name)}${isSb && g.status !== 'standby' ? `<span class="tag sb" title="Standby guest">Standby</span>` : ''}</div>${g.org ? `<div class="org">${hl(g.org)}</div>` : ''}</td>
     <td class="c-remark" title="${esc(g.remark ? `${g.remark}\n` : '')}Double-click to change">${hl(g.remark || '')}</td>
     <td class="c-table">${tsel}</td>
+    <td class="c-seat"${g.seatNo && !Number.isInteger(g.seat) ? ' title="Not arranged yet: the first free seat"' : ''}>${g.seatNo ? `<span class="${Number.isInteger(g.seat) ? '' : 'auto'}">${g.seatNo}</span>` : ''}</td>
     <td class="c-oic" title="Double-click to change">${hl(g.oic)}</td>
     <td class="c-status">${ssel}</td>
     <td class="c-act">${act}</td></tr>`;
@@ -1028,6 +1087,7 @@ function rowHTML(g, opts, cutSet, workSet, inWorkTable) {
 
 function sortGuests(gs, { key, dir }) {
   const ORDER = { arrived: 0, nodinner: 1, pending: 2, standby: 3, absent: 4 };
+  if (key === 'seat') return gs.slice().sort((a, b) => (natCmp(tableLabel(a.table) || '￿', tableLabel(b.table) || '￿') || (a.seatNo ?? 1e9) - (b.seatNo ?? 1e9)) * dir || natCmp(a.id, b.id));
   const val = g => key === 'table' ? (tableLabel(g.table) || '￿') : key === 'org' ? (g.org || '￿') : key === 'remark' ? (g.remark || '￿') : g[key];
   return gs.slice().sort((a, b) => (key === 'status' ? ORDER[a.status] - ORDER[b.status] : natCmp(val(a), val(b))) * dir || natCmp(a.id, b.id));
 }
@@ -1130,8 +1190,8 @@ function renderWork() {
   try {
     $('#workTbody').innerHTML = shown.length
       ? shown.map(g => rowHTML(g, opts, cutSet, null, true)).join('')
-      : gs.length ? `<tr class="emptyrow"><td colspan="8">No guests in the working list match the filter. <button class="link" data-wclear>Clear filters</button></td></tr>`
-      : `<tr class="work-empty"><td colspan="8">Drag guests here from the list or the map, press <b>W</b> to add the selected guests, or paste (${MOD}V) copied guests.</td></tr>`;
+      : gs.length ? `<tr class="emptyrow"><td colspan="9">No guests in the working list match the filter. <button class="link" data-wclear>Clear filters</button></td></tr>`
+      : `<tr class="work-empty"><td colspan="9">Drag guests here from the list or the map, press <b>W</b> to add the selected guests, or paste (${MOD}V) copied guests.</td></tr>`;
   } finally { ui.terms = mainTerms; }
   syncWorkCheck();
 }
@@ -1159,30 +1219,36 @@ function syncWorkCheck() {
 }
 
 function renderList() {
-  const rows = visibleGuests();
+  let rows = visibleGuests();
   ui.visibleIds = rows.map(g => g.id);
   const opts = tableOptionList();
   const cutSet = ui.clip?.mode === 'cut' ? new Set(ui.clip.ids) : null;
   const workSet = new Set(ui.work);
   const follow = ui.filter === 'followup';
   let h = '', lastOic = null;
+  const arrange = arrangeTable(), empties = arrange && listUnfiltered() ? stats.get(arrange).slots : null;
+  if (empties) empties.forEach((g, i) => { if (!g) rows.splice(i, 0, { seatRow: i }); });   // empty seats in their place
   for (const g of rows) {
+    if (g.seatRow != null) { h += `<tr class="seatrow" data-seat="${g.seatRow}"><td></td><td colspan="3"><span class="seat-empty">Empty seat</span></td><td></td><td class="c-seat"><span class="auto">${g.seatRow + 1}</span></td><td colspan="3"></td></tr>`; continue; }
     if (follow && (g.oic || '') !== lastOic) {
       lastOic = g.oic || '';
       const grp = rows.filter(x => (x.oic || '') === lastOic);
       const p = grp.filter(x => chipKey(x) === 'pending').length, a = grp.filter(x => chipKey(x) === 'absent').length;
       const parts = [!ui.followOmit.includes('pending') && `${p} pending`, !ui.followOmit.includes('absent') && `${a} absent`].filter(Boolean).join(' · ');
-      h += `<tr class="grouprow"><td colspan="8"><b>OIC: ${esc(lastOic || 'Not assigned')}</b><span>${parts}</span><button class="link" data-oic-select="${esc(lastOic)}">Select ${grp.length}</button></td></tr>`;
+      h += `<tr class="grouprow"><td colspan="9"><b>OIC: ${esc(lastOic || 'Not assigned')}</b><span>${parts}</span><button class="link" data-oic-select="${esc(lastOic)}">Select ${grp.length}</button></td></tr>`;
     }
     h += rowHTML(g, opts, cutSet, workSet, false);
   }
-  if (!rows.length) h = `<tr class="emptyrow"><td colspan="8">No guests match${ui.focusTable ? ` in ${esc(focusLabel())}` : ''}.</td></tr>`;
+  rows = rows.filter(g => g.seatRow == null);
+  if (!rows.length && !empties) h = `<tr class="emptyrow"><td colspan="9">No guests match${ui.focusTable ? ` in ${esc(focusLabel())}` : ''}.</td></tr>`;
   tbody.innerHTML = h;
 
+  const srt = listSort();
   $$('#guestTable th[data-sort]').forEach(th => {
     th.querySelector('.arrow')?.remove();
-    if (th.dataset.sort === ui.sort.key) th.insertAdjacentHTML('beforeend', `<span class="arrow">${ui.sort.dir > 0 ? '▲' : '▼'}</span>`);
+    if (th.dataset.sort === srt.key) th.insertAdjacentHTML('beforeend', `<span class="arrow">${srt.dir > 0 ? '▲' : '▼'}</span>`);
   });
+  tbody.classList.toggle('arrange', !!arrange);
   syncCheckAll();
   const nHidden = state.guests.length - listGuests().length;
   $('#listFoot').innerHTML = `<span>Showing ${rows.length} of ${state.guests.length - nHidden}${nHidden ? ` <span class="muted" title="Guests and plus guests who checked in but aren't staying for dinner">· ${plural(nHidden, 'guest')} not staying for dinner hidden</span>` : ''}</span>
@@ -1452,30 +1518,33 @@ function editLayout(fn, msg) {
   afterChange();
   if (msg) toast(msg, { undo: true });
 }
-function tlSortGuests(gs, sort) {
+function tlSortGuests(s, sort) {
+  if (sort === 'seat') return s.slots;      // seat order: the same order the seats go round the table on the map (empty seats too)
+  const gs = s.guests;
   if (sort === 'name') return gs.slice().sort((a, b) => natCmp(a.name, b.name));
   if (sort === 'missing') { const O = { pending: 0, absent: 1, standby: 2, arrived: 3 }; return gs.slice().sort((a, b) => O[a.status] - O[b.status] || natCmp(a.id, b.id)); }
-  return gs;      // seat order: the same order the seats go round the table on the map
+  return gs;
 }
 /* Remark text (a column after the name): on unless the user turned it off; when they never chose, hidden
    if over half the guests have a remark (then it is mostly grouping, not a note worth reading at the table). */
 const tlShowRemark = L => L.fields.remark ?? !(state.guests.filter(g => g.remark).length > state.guests.length / 2);
 const tlColor = (assigned, missing) => !assigned ? 'none' : !missing ? 'green' : missing < assigned / 2 ? 'blue' : 'red';
 
-function tlNamesHTML(s, L, ctx) {
+function tlNamesHTML(tid, s, L, ctx) {
   const n = Math.max(s.seats, s.guests.length);
   if (!n) return '<div class="tl-none">No seats</div>';
   const F = L.fields, seatNo = L.sort === 'seat';
-  const gs = tlSortGuests(s.guests, L.sort);
-  // one row per seat (12 seats → 12 rows); rows past the seat count are over capacity
-  return `<ul class="tl-names${F.id ? ' with-id' : ''}">${Array.from({ length: n }, (_, i) => {
-    const g = gs[i], no = seatNo ? `<small class="tl-seat">${i + 1}</small>` : '';
-    if (!g) return `<li class="empty">${no}<i class="sdot"></i><span class="tl-nm">Empty</span></li>`;
+  const gs = tlSortGuests(s, L.sort);
+  // one row per seat (12 seats → 12 rows); rows past the seat count are over capacity.
+  // In seat order every row is a seat: dropping guests on one seats them there (data-seat).
+  return `<ul class="tl-names${F.id ? ' with-id' : ''}" data-tl-seats="${tid}">${Array.from({ length: n }, (_, i) => {
+    const g = gs[i], no = seatNo ? `<small class="tl-seat">${i + 1}</small>` : '', at = seatNo ? ` data-seat="${i}"` : '';
+    if (!g) return `<li class="empty"${at}>${no}<i class="sdot"></i><span class="tl-nm">Empty</span></li>`;
     ctx.order.push(g.id);
     const over = i >= s.seats ? ' over' : '';
     const cls = [`st-${g.status}`, ui.sel.has(g.id) ? 'sel' : '', ctx.cut?.has(g.id) ? 'cut' : '', ctx.matches && !ctx.matches.has(g.id) ? 'nomatch' : ''].join(' ');
     const tip = `${g.name} · ${g.id}${g.org ? `\n${g.org}` : ''}\n${STATUS[g.status]}${g.checkedInAt ? ` ${fmtTime(g.checkedInAt)}` : ''}${g.oic ? ` · OIC ${g.oic}` : ''}${g.remark ? `\nRemark: ${g.remark}` : ''}${g.dietary ? `\nDietary: ${g.dietary}` : ''}`;
-    return `<li data-gid="${esc(g.id)}" draggable="true" class="${cls}${over}" title="${esc(tip)}">${no}<i class="sdot" title="${esc(STATUS[g.status])} · double-click = select every ${esc(STATUS[g.status].toLowerCase())} guest"></i>` +
+    return `<li data-gid="${esc(g.id)}"${at} draggable="true" class="${cls}${over}" title="${esc(tip)}">${no}<i class="sdot" title="${esc(STATUS[g.status])} · double-click = select every ${esc(STATUS[g.status].toLowerCase())} guest"></i>` +
       // the guest ID is small text under the name
       (F.id ? `<span class="tl-who"><span class="tl-nm">${hl(g.name)}</span><small class="tl-id">${hl(g.id)}</small></span>` : `<span class="tl-nm">${hl(g.name)}</span>`) +
       (F.org && g.org ? `<small class="tl-org">${hl(g.org)}</small>` : '') +
@@ -1511,7 +1580,7 @@ function tlCardHTML(c, L, ctx, design) {
   c.tables.forEach((t, i) => {
     const s = ss[i];
     if (multi) h += `<div class="tl-sub" data-tl-table="${t}" data-tl-focus="${t}"><span class="dot c-${s.color}"></span>${esc(tableLabel(t))}${design ? `<span class="n">${s.seats} seats</span>` : ''}${design ? `<button class="tl-x" data-tlsplit="${esc(c.id)}|${t}" title="Move to its own list">×</button>` : ''}</div>`;
-    h += tlNamesHTML(s, L, ctx);
+    h += tlNamesHTML(t, s, L, ctx);
   });
   return h + '</section>';
 }
@@ -1636,7 +1705,7 @@ function buildPrintArea() {
   const mm = 54 + (showRm ? 28 : 0) + (F.oic ? 22 : 0) + (F.dietary ? 32 : 0);   // card width
   $('#printPage').textContent = `@page { size: A3 ${ui.printOrient}; margin: 10mm; }`;
   const names = s => {
-    const gs = tlSortGuests(s.guests, L.sort), n = Math.max(s.seats, gs.length);
+    const gs = tlSortGuests(s, L.sort), n = Math.max(s.seats, gs.length);
     if (!n) return '<div class="pr-none">No seats</div>';
     let h = '<table class="pr-names">';
     for (let i = 0; i < n; i++) {
@@ -1769,6 +1838,7 @@ function moveGuests(ids, tid) {
   pushUndo();
   for (const g of list) {
     g.table = tid;
+    g.seat = null;     // a new table: they take the first free seat until arranged
   }
   afterChange();
   const s = tid && stats.get(tid);
@@ -1801,10 +1871,10 @@ function selectTableGuests(tid, additive) {
 function toTSV(ids) {
   const m = gmap();
   const gs = ids.map(id => m.get(id)).filter(Boolean)
-    .sort((a, b) => natCmp(tableLabel(a.table) || '￿', tableLabel(b.table) || '￿') || natCmp(a.id, b.id));
+    .sort((a, b) => natCmp(tableLabel(a.table) || '￿', tableLabel(b.table) || '￿') || (a.seatNo ?? 1e9) - (b.seatNo ?? 1e9) || natCmp(a.id, b.id));
   const clean = v => String(v ?? '').replace(/[\t\r\n]+/g, ' ');
-  return [['Guest ID', 'Name', 'Organization', 'Table', 'OIC', 'Status', 'Type', 'Remark', 'Dietary'].join('\t'),
-    ...gs.map(g => [g.id, g.name, g.org, tableLabel(g.table), g.oic, STATUS[g.status], g.type === 'standby' ? 'Standby' : 'Guest', g.remark, g.dietary].map(clean).join('\t'))].join('\n');
+  return [['Guest ID', 'Name', 'Organization', 'Table', 'Seat', 'OIC', 'Status', 'Type', 'Remark', 'Dietary'].join('\t'),
+    ...gs.map(g => [g.id, g.name, g.org, tableLabel(g.table), g.seatNo ?? '', g.oic, STATUS[g.status], g.type === 'standby' ? 'Standby' : 'Guest', g.remark, g.dietary].map(clean).join('\t'))].join('\n');
 }
 function doCopy(mode) {
   const ids = [...ui.sel].filter(id => guestById(id));
@@ -1940,7 +2010,7 @@ function importGuests(rows, source, intoWork = false) {
       if (idx.org !== undefined && get(r, 'org')) ex.org = get(r, 'org');
       if (idx.remark !== undefined) ex.remark = get(r, 'remark');
       if (idx.dietary !== undefined) ex.dietary = get(r, 'dietary');
-      if (hasTable) ex.table = table;
+      if (hasTable && ex.table !== table) { ex.table = table; ex.seat = null; }
       if (get(r, 'oic')) ex.oic = get(r, 'oic');
       // the Status column is ignored: status is managed in the check-in system
       if (typeRaw) ex.type = type;
@@ -1968,9 +2038,9 @@ function download(name, text, type) {
 }
 function exportCSV() {
   const q = v => { v = String(v ?? ''); return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v; };
-  const lines = [['Guest ID', 'Name', 'Organization', 'Table', 'OIC', 'Status', 'Type', 'Remark', 'Checked in', 'Dietary'].join(',')];
+  const lines = [['Guest ID', 'Name', 'Organization', 'Table', 'Seat', 'OIC', 'Status', 'Type', 'Remark', 'Checked in', 'Dietary'].join(',')];
   for (const g of [...state.guests].sort((a, b) => natCmp(a.id, b.id))) {
-    lines.push([g.id, g.name, g.org, tableLabel(g.table), g.oic, STATUS[g.status], g.type === 'standby' ? 'Standby' : 'Guest', g.remark, g.checkedInAt ? new Date(g.checkedInAt).toISOString() : '', g.dietary].map(q).join(','));
+    lines.push([g.id, g.name, g.org, tableLabel(g.table), g.seatNo ?? '', g.oic, STATUS[g.status], g.type === 'standby' ? 'Standby' : 'Guest', g.remark, g.checkedInAt ? new Date(g.checkedInAt).toISOString() : '', g.dietary].map(q).join(','));
   }
   download(`${(state.eventName || 'guests').replace(/[^\w-]+/g, '_')}_guests.csv`, '﻿' + lines.join('\r\n'), 'text/csv');
 }
@@ -2035,7 +2105,7 @@ function deleteShape(id) {
   if (s.points) state.boundaries = state.boundaries.filter(b => b.id !== id);
   else {
     state.items = state.items.filter(i => i.id !== id);
-    state.guests.forEach(g => { if (g.table === id) { g.table = null; freed++; } });
+    state.guests.forEach(g => { if (g.table === id) { g.table = null; g.seat = null; freed++; } });
   }
   if (ui.focusTable === id) ui.focusTable = null;
   ui.selItem = null;
@@ -2574,13 +2644,43 @@ function bindRows(tb, list) {
     e.dataTransfer.setData('text/plain', toTSV([...ui.sel]));
     e.dataTransfer.effectAllowed = 'copyMove';
     const img = $('#dragImg');
-    img.textContent = `${plural(ui.sel.size, 'guest')} — drop on a map table${list === 'main' ? ', the working list' : ''} or the trash (unassign)`;
+    img.textContent = `${plural(ui.sel.size, 'guest')} — drop on a map table, a seat in the table lists${list === 'main' ? ', the working list' : ''} or the trash (unassign)`;
     showTlTrash(true);
     e.dataTransfer.setDragImage(img, 12, 12);
   });
 }
 bindRows(tbody, 'main');
 bindRows($('#workTbody'), 'work');
+
+/* The guest list showing one table in seat order: drop guests on a row to seat them just above / below it,
+   or on an empty seat to sit there (guests from other tables move to this one). */
+let listDropEl = null;
+function listMarkDrop(el, cls) {
+  if (listDropEl && (listDropEl !== el || !listDropEl.classList.contains(cls))) listDropEl.classList.remove('drop', 'drop-before', 'drop-after');
+  listDropEl = el || null;
+  if (el) el.classList.add(cls);
+}
+tbody.addEventListener('dragover', e => {
+  if (!e.dataTransfer.types.includes(DND) || !arrangeTable()) return;
+  const tr = e.target.closest('tr[data-id], tr.seatrow');
+  if (!tr) return listMarkDrop(null);
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  const r = tr.getBoundingClientRect();
+  listMarkDrop(tr, tr.classList.contains('seatrow') ? 'drop' : e.clientY < r.top + r.height / 2 ? 'drop-before' : 'drop-after');
+});
+tbody.addEventListener('dragleave', e => { if (!tbody.contains(e.relatedTarget)) listMarkDrop(null); });
+document.addEventListener('dragend', () => listMarkDrop(null), true);
+tbody.addEventListener('drop', e => {
+  const tr = listDropEl, below = !!tr?.classList.contains('drop-after'), tid = arrangeTable();
+  listMarkDrop(null);
+  if (!tr || !tid) return;
+  e.preventDefault();
+  let ids = [];
+  try { ids = JSON.parse(e.dataTransfer.getData(DND) || '[]'); } catch { /* ignore */ }
+  const at = tr.dataset.seat != null ? +tr.dataset.seat : (guestById(tr.dataset.id)?.seatNo || 1) - 1 + (below ? 1 : 0);
+  if (ids.length) seatGuests(ids, tid, at);
+});
 
 /* working list panel */
 const workPanel = $('#workPanel');
@@ -2751,8 +2851,9 @@ $('#workTable thead').addEventListener('click', e => {
 $('#guestTable thead').addEventListener('click', e => {
   const th = e.target.closest('th[data-sort]');
   if (!th) return;
-  const k = th.dataset.sort;
-  ui.sort = { key: k, dir: ui.sort.key === k ? -ui.sort.dir : 1 };
+  const k = th.dataset.sort, cur = listSort();
+  const next = { key: k, dir: cur.key === k ? -cur.dir : 1 };
+  if (oneTable()) ui.tableSort = next; else ui.sort = next;
   renderList();
 });
 
@@ -3122,7 +3223,7 @@ tlPanel.addEventListener('dragstart', e => {
   e.dataTransfer.setData('text/plain', toTSV([...ui.sel]));
   e.dataTransfer.effectAllowed = 'copyMove';
   const img = $('#dragImg');
-  img.textContent = `${plural(ui.sel.size, 'guest')} — drop on a table list, a map table, the working list or the trash (unassign)`;
+  img.textContent = `${plural(ui.sel.size, 'guest')} — drop on a seat in a table list, a map table, the working list or the trash (unassign)`;
   showTlTrash(true);
   e.dataTransfer.setDragImage(img, 12, 12);
 });
@@ -3171,7 +3272,15 @@ tlPanel.addEventListener('dragover', e => {
     const r = card.getBoundingClientRect();
     tlMarkDrop(card, e.clientX < r.left + r.width / 2 ? 'drop-before' : 'drop-after');
   } else if (types.includes(DND)) {
-    const el = e.target.closest('[data-tl-table]');
+    // seat order: a seat row takes the guests there (empty seat) or just above / below it
+    const li = e.target.closest('ul[data-tl-seats] > li[data-seat]');
+    if (li) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      const r = li.getBoundingClientRect();
+      return tlMarkDrop(li, li.classList.contains('empty') ? 'drop' : e.clientY < r.top + r.height / 2 ? 'drop-before' : 'drop-after');
+    }
+    const el = e.target.closest('[data-tl-table], ul[data-tl-seats]');
     tlMarkDrop(el);
     if (!el) return;
     e.preventDefault();
@@ -3180,7 +3289,7 @@ tlPanel.addEventListener('dragover', e => {
 });
 tlPanel.addEventListener('dragleave', e => { if (!tlPanel.contains(e.relatedTarget)) tlMarkDrop(null); });
 tlPanel.addEventListener('drop', e => {
-  const el = tlDropEl;
+  const el = tlDropEl, below = !!el?.classList.contains('drop-after');
   tlMarkDrop(null);
   if (!el) return;
   e.preventDefault();
@@ -3198,7 +3307,11 @@ tlPanel.addEventListener('drop', e => {
   }
   let ids = [];
   try { ids = JSON.parse(e.dataTransfer.getData(DND) || '[]'); } catch { /* ignore */ }
-  if (ids.length && el.dataset.tlTable) moveGuests(ids, el.dataset.tlTable);
+  if (!ids.length) return;
+  const ul = el.dataset.seat != null && el.closest('ul[data-tl-seats]');
+  if (ul) return seatGuests(ids, ul.dataset.tlSeats, +el.dataset.seat + (below ? 1 : 0));
+  const tid = el.dataset.tlTable || el.dataset.tlSeats;
+  if (tid) moveGuests(ids, tid);
 });
 
 /* =====================================================================
@@ -3513,6 +3626,7 @@ form.addEventListener('submit', e => {
   pushUndo();
   const g = editingId && guestById(editingId);
   if (!g) { hist.undo.pop(); return; }
+  if ((f.gtable.value || null) !== g.table) g.seat = null;
   Object.assign(g, {   // status is not editable here
     id, name, org: f.gorg.value.trim(), remark: f.gremark.value.trim(), table: f.gtable.value || null, oic: f.goic.value.trim(), type: f.gtype.value, dietary: f.gdiet.value.trim(),
   });

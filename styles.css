@@ -711,3 +711,17 @@ body.resizing, body.resizing * { user-select: none !important; cursor: var(--res
 .pr-names tr.over td { background: #f2f2f2; }
 .pr-names tr.empty td { height: 4mm; }
 .pr-none { padding: 2mm; color: #555; }
+
+/* seats: the Seat column, and arranging seats by dragging (table lists in seat order, guest list of one table) */
+.c-seat { width: 46px; text-align: center; font-variant-numeric: tabular-nums; font-weight: 600; color: #344054; }
+th.c-seat { text-align: center; }
+.c-seat .auto { color: #98a2b3; font-weight: 400; }
+#guestTbody tr.seatrow td { height: 30px; background: #fcfcfd; }
+#guestTbody tr.seatrow .seat-empty { color: #b8bfcb; font-style: italic; font-size: 12px; }
+#guestTbody.arrange tr[data-id] { cursor: grab; }
+#guestTbody tr.drop-before td { box-shadow: inset 0 3px 0 var(--accent); }
+#guestTbody tr.drop-after td { box-shadow: inset 0 -3px 0 var(--accent); }
+#guestTbody tr.seatrow.drop td { background: var(--accent-bg); box-shadow: inset 0 0 0 1px var(--accent); }
+.tl-names li.drop-before { box-shadow: inset 0 2px 0 var(--accent); }
+.tl-names li.drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
+.tl-names li.drop { background: var(--accent-bg); box-shadow: inset 0 0 0 1px var(--accent); }
