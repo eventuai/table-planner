@@ -1075,11 +1075,11 @@ function rowHTML(g, opts, cutSet, workSet, inWorkTable) {
   const cls = [sel ? 'selected' : '', cutSet?.has(g.id) ? 'cut' : '', !inWorkTable && workSet?.has(g.id) ? 'inwork' : ''].join(' ');
   return `<tr data-id="${esc(g.id)}" draggable="true" class="${cls}">
     <td class="c-ck"><input type="checkbox" class="ck"${sel ? ' checked' : ''}></td>
+    <td class="c-seat"${g.seatNo && !Number.isInteger(g.seat) ? ' title="Not arranged yet: the first free seat"' : ''}>${g.seatNo ? `<span class="${Number.isInteger(g.seat) ? '' : 'auto'}">${g.seatNo}</span>` : ''}</td>
     <td class="c-id"${!inWorkTable && workSet?.has(g.id) ? ' title="In working list"' : ''}>${hl(g.id)}</td>
     <td class="c-name" title="${esc(g.name + (g.org ? `\n${g.org}` : ''))}"><div class="nm">${hl(g.name)}${isSb && g.status !== 'standby' ? `<span class="tag sb" title="Standby guest">Standby</span>` : ''}</div>${g.org ? `<div class="org">${hl(g.org)}</div>` : ''}</td>
     <td class="c-remark" title="${esc(g.remark ? `${g.remark}\n` : '')}Double-click to change">${hl(g.remark || '')}</td>
     <td class="c-table">${tsel}</td>
-    <td class="c-seat"${g.seatNo && !Number.isInteger(g.seat) ? ' title="Not arranged yet: the first free seat"' : ''}>${g.seatNo ? `<span class="${Number.isInteger(g.seat) ? '' : 'auto'}">${g.seatNo}</span>` : ''}</td>
     <td class="c-oic" title="Double-click to change">${hl(g.oic)}</td>
     <td class="c-status">${ssel}</td>
     <td class="c-act">${act}</td></tr>`;
@@ -1229,7 +1229,7 @@ function renderList() {
   const arrange = arrangeTable(), empties = arrange && listUnfiltered() ? stats.get(arrange).slots : null;
   if (empties) empties.forEach((g, i) => { if (!g) rows.splice(i, 0, { seatRow: i }); });   // empty seats in their place
   for (const g of rows) {
-    if (g.seatRow != null) { h += `<tr class="seatrow" data-seat="${g.seatRow}"><td></td><td colspan="3"><span class="seat-empty">Empty seat</span></td><td></td><td class="c-seat"><span class="auto">${g.seatRow + 1}</span></td><td colspan="3"></td></tr>`; continue; }
+    if (g.seatRow != null) { h += `<tr class="seatrow" data-seat="${g.seatRow}"><td></td><td class="c-seat"><span class="auto">${g.seatRow + 1}</span></td><td colspan="7"><span class="seat-empty"><i class="sdot"></i>Empty</span></td></tr>`; continue; }
     if (follow && (g.oic || '') !== lastOic) {
       lastOic = g.oic || '';
       const grp = rows.filter(x => (x.oic || '') === lastOic);
