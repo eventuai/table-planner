@@ -34,9 +34,12 @@ const MOD = IS_MAC ? '⌘' : 'Ctrl+';
                                       guests are marked with a remark
      checkins: [{ at, via, dinner }]  this person's own check-ins (each plus guest has their own QR);
                                       via: 'kiosk' | 'qr' | 'admin' | 'planner' | 'legacy',
-                                      dinner: 'yes' | 'no' | null (null = not asked, e.g. skipped the kiosk)
+                                      dinner: 'yes' | 'no' | null (null = not asked, e.g. skipped the kiosk);
+                                      dinnerSet: { at, via: 'planner' } when staff changed the answer in the
+                                      planner (double-click Dining), to sync back to the check-in system
      ref: null | { list, guest, plus } ids in the check-in system, for syncing (plus: 1, 2, 3 … for plus guests) */
-const STATUS = { arrived: 'Checked-in', nodinner: 'No dinner', pending: 'Pending', absent: 'Absent', standby: 'Standby' };
+const STATUS = { arrived: 'Checked-in', nodinner: 'Checked-in',   // nodinner: checked in, answered no to dining (see the Dining column)
+                pending: 'Pending', absent: 'Absent', standby: 'Standby' };
 const RSVP = { 'to be invited': 'To be invited', onhold: 'On hold', invited: 'Invited', confirmed: 'Confirmed', unconfirmed: 'Unconfirmed', declined: 'Declined', absent: 'Absent' };
 /* RSVP text from the check-in system (any case / spacing, 'on hold', 'decline') → RSVP key, or null */
 function normRsvp(s) {
@@ -109,16 +112,26 @@ function demoData({ plusGuests = true, large = false } = {}) {
   for (const y of [420, 600]) { items.push({ id: `t_${n}`, kind: 'table', shape: 'round', x: 170, y, w: 100, h: 100, label: `T${n}`, seats: 10 }); n++; }
   }
   const nVip = large ? 3 : 2;
+  // each table's remark: what it is for, from the group (and organization) most of its guests share
+  const PURPOSE = { 'VIP Host': 'Host & guest of honour', 'VIP Sponsor': 'Title sponsor', Client: 'Clients', Partner: 'Partners', Sponsor: 'Sponsors',
+    Media: 'Press', Supplier: 'Suppliers', Board: 'Board of directors', Government: 'Government officials', Speaker: 'Speakers & panel', Alumni: 'Alumni', Community: 'Community groups' };
+  const WITH_ORG = new Set(['Client', 'Partner', 'Sponsor', 'Supplier']);
+  items.filter(i => i.kind === 'table').forEach((t, ti) => {
+    const gr = GROUPS[ti % GROUPS.length];
+    t.remark = WITH_ORG.has(gr) ? `${PURPOSE[gr]} · ${ORGS[ti % ORGS.length]}` : PURPOSE[gr];
+  });
 
   const profiles = [1, 0.92, 1, 0.8, 0.55, 1, 0.3, 0.9, 0.7, 1, 0.45, 0.85, 0.2, 1, 0.75, 0.6];
   // Schema 2 facts come from their own random stream, so names, seats and arrivals stay as before.
   const r4 = rng(2026);
+  const r6 = rng(2027);   // staff check-ins' dining answers: their own stream, so everything else stays as before
   const PENDING_RSVP = ['confirmed', 'confirmed', 'confirmed', 'confirmed', 'unconfirmed', 'invited'];
   const v2 = ({ status, checkedInAt, ...g }, vip = false) => {
     const out = { ...g, main: null, rsvp: 'confirmed', reserved: vip, checkins: [] };
     if (status === 'arrived') {
-      const admin = vip && r4() < 0.5;   // VIPs often walk past the kiosk: checked in by staff, dinner not asked
-      out.checkins = [{ at: checkedInAt, via: admin ? 'admin' : r4() < 0.7 ? 'qr' : 'kiosk', dinner: admin ? null : r4() < 0.08 ? 'no' : 'yes' }];
+      const admin = vip && r4() < 0.5;   // VIPs often walk past the kiosk: checked in by staff, who mostly ask too
+      const staffAnswer = () => r6() < 0.25 ? null : r6() < 0.08 ? 'no' : 'yes';   // about 1 in 4 missed: not asked
+      out.checkins = [{ at: checkedInAt, via: admin ? 'admin' : r4() < 0.7 ? 'qr' : 'kiosk', dinner: admin ? staffAnswer() : r4() < 0.08 ? 'no' : 'yes' }];
     } else if (status === 'absent') out.rsvp = r4() < 0.6 ? 'absent' : 'declined';
     else if (status === 'pending') out.rsvp = PENDING_RSVP[Math.floor(r4() * PENDING_RSVP.length)];
     return out;
@@ -153,7 +166,7 @@ function demoData({ plusGuests = true, large = false } = {}) {
   const DIETS = ['Vegetarian', 'Vegetarian', 'No beef', 'No beef', 'Halal', 'No seafood', 'Nut allergy', 'Gluten-free', 'Vegan', 'No pork', 'No spicy food', 'Severe shellfish allergy, no shellfish stock'];
   for (const g of guests) g.dietary = g.type !== 'standby' && r5() < 0.14 ? DIETS[Math.floor(r5() * DIETS.length)] : '';
   items.push(...demoDoors(boundaries, large));
-  return { schema: 2, eventName: large ? 'Grand Charity Ball 2026' : 'Annual Gala Dinner 2026', boundaries, items, guests, doorsSeeded: true, remarksSeeded: true, dietarySeeded: true, demo: (plusGuests ? 'plus' : 'noplus') + (large ? '-large' : '') };
+  return { schema: 2, eventName: large ? 'Grand Charity Ball 2026' : 'Annual Gala Dinner 2026', boundaries, items, guests, doorsSeeded: true, remarksSeeded: true, dietarySeeded: true, tableRemarksSeeded: true, diningAskedSeeded: true, demo: (plusGuests ? 'plus' : 'noplus') + (large ? '-large' : '') };
 }
 /* Demo with the same room and guest list, but no one seated yet: for practising seat assignment.
    Check-in statuses stay as they are; only the table assignments are cleared. */
@@ -241,6 +254,18 @@ if (!state.dietarySeeded) {
     for (const g of state.guests) { const d = demo.get(g.id); if (d && d.name === g.name) g.dietary = d.dietary; }
   }
 }
+// One-off: a demo event saved before tables had a remark gets the demo's. Only when its tables are exactly
+// a demo's (same ids and names), so a real event is left alone; a remark already typed is kept.
+if (!state.tableRemarksSeeded) {
+  state.tableRemarksSeeded = true;
+  const mine = state.items.filter(i => i.kind === 'table');
+  for (const large of [false, true]) {
+    const demo = new Map(demoData({ large }).items.filter(i => i.kind === 'table').map(t => [t.id, t]));
+    if (mine.length !== demo.size || !mine.every(t => demo.get(t.id)?.label === t.label)) continue;
+    for (const t of mine) if (!t.remark) t.remark = demo.get(t.id).remark;
+    break;
+  }
+}
 // One-off: a demo event saved when the default demo still had plus guests (G0017+1 …) becomes the
 // no-plus demo: each plus guest turns into the plain guest it is there (same name, seat and check-ins).
 // A demo loaded on purpose with plus guests is marked demo: 'plus' and left alone, and so is any real event
@@ -267,6 +292,21 @@ if (!state.guests.some(g => 'org' in g)) {
   const demo = new Map(demoData().guests.map(g => [g.id, g]));
   for (const g of state.guests) { const d = demo.get(g.id); g.org = d && d.name === g.name ? d.org : ''; }
 }
+// One-off: in a demo event saved when staff check-ins never asked the dining question, those check-ins get the
+// demo's answer now (most are asked; a few are still not). Only when every guest's id and name are the demo's,
+// so a real event is left alone, and only check-ins nobody has answered or changed since.
+if (!state.diningAskedSeeded) {
+  state.diningAskedSeeded = true;
+  for (const large of [false, true]) {
+    const demo = new Map(demoData({ large, plusGuests: state.demo === 'plus' }).guests.map(g => [g.id, g]));
+    if (!state.guests.every(g => demo.get(g.id)?.name === g.name)) continue;
+    for (const g of state.guests) {
+      const c = g.checkins?.[0], d = demo.get(g.id).checkins?.[0];
+      if (g.checkins.length === 1 && c.via === 'admin' && c.dinner == null && !c.dinnerSet && d?.via === 'admin') c.dinner = d.dinner;
+    }
+    break;
+  }
+}
 let stats = new Map();
 const prefs = (() => { try { return JSON.parse(localStorage.getItem(PREF_KEY)) || {}; } catch { return {}; } })();
 const savedView = (() => { try { return JSON.parse(localStorage.getItem(VIEW_KEY)) || {}; } catch { return {}; } })();
@@ -274,7 +314,10 @@ const savedView = (() => { try { return JSON.parse(localStorage.getItem(VIEW_KEY
 const VIEW_DEFAULTS = { split: 50, tlOpen: true, tlFrac: 0.64, workOpen: false, workH: 260, workW: 520 };
 const defaultTlH = () => Math.round(Math.max(110, (window.innerHeight - 60) * VIEW_DEFAULTS.tlFrac));
 const ui = {
-  mode: prefs.mode || 'live', tool: 'select', split: prefs.split || VIEW_DEFAULTS.split,
+  mode: prefs.mode || 'live', tool: 'select',
+  viewOnly: !!prefs.viewOnly,
+  viewFields: prefs.viewFields || {},
+  viewList: !!prefs.viewList,          // View: the right column (guest list + working list) shown; hidden by default   // View: the table lists' Show boxes, kept in this browser over the plan's own (null = auto)   // View: Live without changes — no drags, no table moves, no edits (Design is never on with it) split: prefs.split || VIEW_DEFAULTS.split,
   selItem: null,          // selected floor shape (design mode)
   focusTable: null,       // table id | '__none' | null — filters list + paste target
   focusMore: [],
@@ -296,9 +339,12 @@ const ui = {
   fcMin: !!prefs.fcMin,                // the table card on the floor plan shrunk to its header
   showTime: prefs.showTime ?? false,   // checked-in time in the guest lists (hidden by default)
   showSeat: prefs.showSeat ?? true,    // the Seat column in the guest lists (shown by default)
+  dineView: 'hide',    // guest list and the guests not dining: 'hide' them | 'all' (listed too) (show all / hide them under the list; until reload)
+  mapSeatNo: prefs.mapSeatNo ?? true,  // seat numbers beside the seats on the floor map (shown by default)
   tlOpen: prefs.tlOpen ?? VIEW_DEFAULTS.tlOpen, tlH: prefs.tlH || defaultTlH(),   // table lists under the map
   printOrient: prefs.printOrient === 'portrait' ? 'portrait' : 'landscape',          // A3 print-out of the table lists
   tlView: savedView.tl ? { set: true, ...savedView.tl } : { set: false, x: 12, y: 12, k: 1 },   // pan / zoom of the table lists canvas
+  tlOic: 'all',           // table lists: 'all' | an OIC | '' (no OIC) — the other guests are dimmed
   tlOrder: [],            // guest ids in the order the table lists show them (Shift+click ranges)
   lastList: 'main',       // last area used: 'main' | 'work' | 'map' — decides where ⌘A / Delete / paste act
 };
@@ -313,7 +359,7 @@ function save() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => { try { localStorage.setItem(STORE_KEY, snapshot()); } catch { /* quota */ } }, 150);
 }
-const savePrefs = () => localStorage.setItem(PREF_KEY, JSON.stringify({ mode: ui.mode, split: ui.split, workOpen: ui.workOpen, workH: ui.workH, workW: ui.workW, showTime: ui.showTime, showSeat: ui.showSeat, listZoom: ui.listZoom, workZoom: ui.workZoom, tipsShown: !ui.hintHidden, fcMin: ui.fcMin, tlOpen: ui.tlOpen, tlH: ui.tlH, printOrient: ui.printOrient }));
+const savePrefs = () => localStorage.setItem(PREF_KEY, JSON.stringify({ mode: ui.mode, viewOnly: ui.viewOnly, viewFields: ui.viewFields, viewList: ui.viewList, split: ui.split, workOpen: ui.workOpen, workH: ui.workH, workW: ui.workW, showTime: ui.showTime, showSeat: ui.showSeat, mapSeatNo: ui.mapSeatNo, listZoom: ui.listZoom, workZoom: ui.workZoom, tipsShown: !ui.hintHidden, fcMin: ui.fcMin, tlOpen: ui.tlOpen, tlH: ui.tlH, printOrient: ui.printOrient }));
 const saveWork = () => localStorage.setItem(WORK_KEY, JSON.stringify(ui.work));
 /* The map and table lists views (pan + zoom) survive a reload. The map keeps its zoom and the world point
    at its centre, so a different window size still shows the same spot. Saved a moment after the last change. */
@@ -365,7 +411,19 @@ function noteSel() {
   clearTimeout(selTimer);
   selTimer = setTimeout(() => { if (flushSel()) renderToolbar(); }, 350);
 }
+/* View only: look, search, filter and select, but the plan never changes. Each way in to a change checks
+   viewOnly() first (it says why, at most every 2 s); pushUndo refuses too, in case one is missed. */
+const VIEW_ONLY_MSG = 'View only: switch to Live to make changes';
+let viewOnlyToastAt = 0;
+function viewOnly() {
+  if (!ui.viewOnly) return false;
+  if (Date.now() - viewOnlyToastAt > 2000) { viewOnlyToastAt = Date.now(); toast(VIEW_ONLY_MSG, { warn: true }); }
+  return true;
+}
+const VIEW_ONLY_STOP = Object.assign(new Error(VIEW_ONLY_MSG), { viewOnly: true });
+window.addEventListener('error', e => { if (e.error?.viewOnly) { e.preventDefault(); viewOnly(); } });
 function pushUndo() {
+  if (ui.viewOnly) throw VIEW_ONLY_STOP;
   flushSel();
   pushHist({ state: snapshot(), sel: [...ui.sel], work: [...ui.work] });
 }
@@ -388,8 +446,8 @@ function restoreHist(from, to) {
   else { syncSelection(); renderToolbar(); }
   return true;
 }
-function undo() { if (!restoreHist(hist.undo, hist.redo)) toast('Nothing to undo'); }
-function redo() { if (!restoreHist(hist.redo, hist.undo)) toast('Nothing to redo'); }
+function undo() { if (viewOnly()) return; if (!restoreHist(hist.undo, hist.redo)) toast('Nothing to undo'); }
+function redo() { if (viewOnly()) return; if (!restoreHist(hist.redo, hist.undo)) toast('Nothing to redo'); }
 
 /* ---------- lookups / derived ---------- */
 const tables = () => state.items.filter(i => i.kind === 'table');
@@ -463,6 +521,7 @@ function seatSlots(gs, seats) {
    mode 'place' (the map): they land exactly on the seat dropped on (and the ones after it); whoever sat there
      takes the seat the guest came from at this table (a swap), else the nearest empty seat. */
 function seatGuests(ids, tid, at, mode = 'insert') {
+  if (viewOnly()) return;
   const m = gmap(), s = stats.get(tid);
   const movers = ids.map(id => m.get(id)).filter(g => g && !listHidden(g));
   if (!s || !movers.length) return;
@@ -578,7 +637,7 @@ function matchGuest(g, terms) {
 const LIST_CHIPS = ['arrived', 'pending', 'absent', 'standby'];
 const inPool = (g, grp = ui.group) => g.type === 'standby' && !g.table && (grp === 'all' || poolKey(g) === grp);
 /* The chips are still Checked-in / Pending / Absent / Standby: each new state counts under the nearest one
-   (No dinner has checked in). */
+   (Not dining has checked in). */
 const CHIP_OF = { arrived: 'arrived', nodinner: 'arrived', pending: 'pending', absent: 'absent', standby: 'standby' };
 const chipKey = g => CHIP_OF[g.status];
 const chipMatch = (g, k, grp) => k === 'standby' ? inPool(g, grp) : chipKey(g) === k;
@@ -586,15 +645,17 @@ const chipMatch = (g, k, grp) => k === 'standby' ? inPool(g, grp) : chipKey(g) =
 const inFollowup = g => g.type !== 'standby' && chipKey(g) !== 'arrived' && !ui.followOmit.includes(chipKey(g));
 
 const listGuests = () => state.guests.filter(g => !listHidden(g));
+/* the guest list's pool: Dining only (on by default) leaves out the guests not staying for dinner; off, they're listed too */
+const listPool = () => ui.dineView === 'all' ? state.guests : listGuests();
 /* The guest list filtered to one table keeps its own sort, seat order by default (not guest ID). In seat
    order, rows can be dragged up and down to arrange the seats, and the table's empty seats are listed too
    (when no other filter hides anyone). */
 const oneTable = () => ui.focusTable && ui.focusTable !== '__none' && !ui.focusMore.length && stats.has(ui.focusTable) ? ui.focusTable : null;
 const listSort = () => oneTable() ? ui.tableSort : ui.sort;
 const arrangeTable = () => { const s = listSort(); return oneTable() && s.key === 'seat' && s.dir > 0 && ui.filter !== 'followup' ? oneTable() : null; };
-const listUnfiltered = () => ui.filter === 'all' && ui.org === 'all' && ui.remark === 'all' && !ui.terms.length;
+const listUnfiltered = () => ui.dineView === 'hide' && ui.filter === 'all' && ui.org === 'all' && ui.remark === 'all' && !ui.terms.length;
 function visibleGuests() {
-  let gs = listGuests();
+  let gs = listPool();
   const f = ui.focusTable;
   if (f === '__none') gs = gs.filter(g => !g.table);
   else if (f) { const ts = new Set(focusIds()); gs = gs.filter(g => ts.has(g.table)); }
@@ -668,7 +729,12 @@ function renderToolbar() {
   const design = ui.mode === 'design';
   document.body.classList.toggle('mode-design', design);
   document.body.classList.toggle('mode-live', !design);
-  $$('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.mode === ui.mode));
+  document.body.classList.toggle('view-only', ui.viewOnly);
+  document.body.classList.toggle('list-hidden', ui.viewOnly && !ui.viewList);
+  $('#listToggle').classList.toggle('on', ui.viewList);
+  $('#listToggle').title = ui.viewList ? 'Hide the guest list and working list' : 'Show the guest list and working list';
+  $$('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.mode === (ui.viewOnly ? 'view' : ui.mode)));
+  $('#eventName').readOnly = ui.viewOnly;
   $$('[data-tool]').forEach(b => b.classList.toggle('on', b.dataset.tool === ui.tool));
   svg.dataset.tool = design ? ui.tool : 'live';
   $('#undoBtn').disabled = !hist.undo.length;
@@ -684,6 +750,35 @@ function renderToolbar() {
 }
 
 /* ---------- floor map ---------- */
+/* Seat positions around a table, in seat-number order, clockwise round the table. Seat 1: at 6 o'clock
+   on a round table, the bottom-left seat on a rectangle. */
+/* Seat numbers on the map: beside each seat, on the side away from the table. Like the other map text
+   they zoom with the map. */
+function seatOut(t, x, y) {
+  if (t.shape === 'round') { const dx = x - t.x, dy = y - t.y, d = Math.hypot(dx, dy) || 1; return [dx / d, dy / d]; }
+  return Math.abs(y - t.y) > t.h / 2 ? [0, Math.sign(y - t.y)] : [Math.sign(x - t.x), 0];
+}
+/* A table's remark on the floor map: on one line inside the table, cut with … to what fits there
+   (a round table is narrower that far below its centre). Widths are measured in the remark's own font. */
+const textCtx = document.createElement('canvas').getContext('2d');
+const remarkFit = new Map();   // "width|remark" → what is drawn
+function mapRemark(t) {
+  const r = String(t.remark || '').trim();
+  if (!r) return '';
+  const w = t.shape === 'round' ? 2 * Math.sqrt(Math.max(0, (t.w / 2) ** 2 - 25 ** 2)) - 8 : t.w - 16;
+  const key = `${Math.round(w)}|${r}`;
+  if (remarkFit.has(key)) return remarkFit.get(key);
+  textCtx.font = `italic 9.5px ${getComputedStyle(document.body).fontFamily}`;
+  const fits = s => textCtx.measureText(s).width <= w;
+  let out = r;
+  if (!fits(r)) {
+    let n = r.length - 1;
+    while (n > 1 && !fits(r.slice(0, n).trimEnd() + '…')) n--;
+    out = r.slice(0, n).trimEnd() + '…';
+  }
+  remarkFit.set(key, out);
+  return out;
+}
 function seatPositions(t, n) {
   const out = [];
   if (!n) return out;
@@ -691,7 +786,7 @@ function seatPositions(t, n) {
   if (t.shape === 'round') {
     const R = t.w / 2 + off;
     for (let i = 0; i < n; i++) {
-      const a = -Math.PI / 2 + i * 2 * Math.PI / n;
+      const a = Math.PI / 2 + i * 2 * Math.PI / n;   // y points down: from 6 o'clock, a growing angle goes clockwise
       out.push([t.x + R * Math.cos(a), t.y + R * Math.sin(a)]);
     }
   } else {
@@ -705,9 +800,15 @@ function seatPositions(t, n) {
       for (let i = 0; i < a; i++) out.push([t.x - t.w / 2 - off, T + (i + 0.5) * t.h / a]);
       for (let i = 0; i < b; i++) out.push([t.x + t.w / 2 + off, T + (i + 0.5) * t.h / b]);
     }
+    // clockwise round the table, starting from the bottom-left seat (lowest, then leftmost)
+    const from6 = ([x, y]) => { const d = Math.atan2(y - t.y, x - t.x) - Math.PI / 2; return ((d % TAU) + TAU + 1e-9) % TAU; };
+    out.sort((p, q) => from6(p) - from6(q));
+    const first = out.reduce((b, p, i) => (p[1] > out[b][1] + 0.5 || (Math.abs(p[1] - out[b][1]) <= 0.5 && p[0] < out[b][0]) ? i : b), 0);
+    out.push(...out.splice(0, first));
   }
   return out;
 }
+const TAU = 2 * Math.PI;
 
 /* The seat nearest a map point (world units), if one is close enough to drop guests on: { tid, i } (i 0-based). */
 function seatAt(p) {
@@ -832,8 +933,10 @@ function renderMap() {
     h += shapeMarkup(t, 'top');
     const n = Math.max(t.seats, s.assigned);
     const dropI = ui.dropSeat?.tid === t.id ? ui.dropSeat.i : -1;
+    const seatNos = ui.mapSeatNo;
     seatPositions(t, n).forEach(([x, y], i) => {
       const g = s.slots[i];
+      if (seatNos) { const [nx, ny] = seatOut(t, x, y); h += `<text class="seatno" x="${x + nx * 14}" y="${y + ny * 14}">${i + 1}</text>`; }
       if (i === dropI) h += `<circle class="seat-drop" cx="${x}" cy="${y}" r="11"/>`;
       if (!g) { h += `<circle class="seat empty" cx="${x}" cy="${y}" r="5.5"/>`; return; }
       ui.dotPos.set(g.id, [x, y]);
@@ -846,10 +949,13 @@ function renderMap() {
       h += `<circle class="${c.join(' ')}" data-guest="${esc(g.id)}" cx="${x}" cy="${y}" r="7"><title>${esc(`${g.name} · ${g.id}${g.org ? `\n${g.org}` : ''}\n${STATUS[g.status]}${g.oic ? ` · OIC ${g.oic}` : ''}${g.type === 'standby' && g.status !== 'standby' ? ' · Standby' : ''}${g.remark ? `\nRemark: ${g.remark}` : ''}${g.dietary ? `\nDietary: ${g.dietary}` : ''}`)}</title></circle>`;
       if (g.remark) h += `<circle class="rmdot" cx="${x + 5.5}" cy="${y - 5.5}" r="2.8"/>`;
     });
-    const ty = t.shape === 'round' ? t.y : t.y;
+    // name, counts, then the table's remark (cut to fit inside the table; hover the table for all of it)
+    const rmk = mapRemark(t), ty = t.y - (rmk ? 5 : 0);
+    if (t.remark?.trim()) h += `<title>${esc(`${t.label} · ${t.remark.trim()}`)}</title>`;
     h += `<text class="tlabel" x="${t.x}" y="${ty - 3}">${esc(t.label)}</text>`;
     h += `<text class="tcount" x="${t.x}" y="${ty + 13}">${s.arrived}/${s.assigned} in · ${s.seats}</text>`;
-    if (s.over) h += `<text class="tover" x="${t.x}" y="${ty + 26}">+${s.over} over</text>`;
+    if (rmk) h += `<text class="trmk" x="${t.x}" y="${ty + 26}">${esc(rmk)}</text>`;
+    if (s.over) h += `<text class="tover" x="${t.x}" y="${ty + (rmk ? 38 : 26)}">+${s.over} over</text>`;
     if (design && ui.selItem === t.id) h += selDecor(t);
     h += '</g>';
   }
@@ -894,6 +1000,7 @@ function renderProps() {
     const st = stats.get(s.id);
     h = `<div class="props-head"><b>Table</b><small>${st.assigned} assigned · ${st.arrived} in</small></div>
       ${field('Label', 'label', s.label)}
+      ${field('Remark', 'remark', s.remark || '', 'text', 'placeholder="What the table is for, e.g. Sponsors"')}
       ${field('Seats', 'seats', s.seats, 'number', 'min="0" max="40"')}
       <div class="seg small"><button data-pact="round" class="${s.shape === 'round' ? 'on' : ''}">Round</button><button data-pact="rect" class="${s.shape === 'rect' ? 'on' : ''}">Long</button></div>
       ${s.shape === 'round'
@@ -1016,7 +1123,7 @@ function paintChip(b, f, F, sts, n, extraMinus = false) {
 function setShiftHeld(v) { if (v !== shiftHeld) { shiftHeld = v; renderFilterChips(); renderWorkChips(); } }
 
 function renderFilterChips() {
-  const all = listGuests();
+  const all = listPool();
   const count = f => all.filter(f).length;
   const counts = {
     all: all.length,
@@ -1104,13 +1211,20 @@ function tableOptionList() {
 function statusTip(g) {
   const byId = guestIndex, m = mainOf(g, byId);
   return [`RSVP: ${RSVP[rsvpOf(g, byId)]}${m ? ` (with ${m.name})` : ''}`,
-    checkedIn(g) ? `Checked in ${fmtTime(g.checkedInAt)}${{ yes: ' · staying for dinner', no: ' · no dinner' }[dinnerOf(g)] || ''}` : 'Not checked in',
+    checkedIn(g) ? `Checked in ${fmtTime(g.checkedInAt)}${{ yes: ' · dining', no: ' · not dining' }[dinnerOf(g)] || ''}` : 'Not checked in',
     'Double-click to change: Checked-in / Pending / Absent'].filter(Boolean).join('\n');
+}
+/* the Dining column (guest list, while the guests not dining are shown): the check-in's dining answer (checkins[].dinner) */
+function dinnerCell(g) {   // double-click to change (see setDining)
+  if (!checkedIn(g)) return '';
+  const d = dinnerOf(g);
+  return d === 'yes' ? '<span class="dn yes">Yes</span>' : d === 'no' ? '<span class="dn no">No</span>'
+    : '<span class="dn ask" title="Checked in without being asked (counts as dining)">Not asked</span>';
 }
 function rowHTML(g, opts, cutSet, workSet, inWorkTable) {
   const isSb = g.type === 'standby';
   const none = !g.table;
-  const tsel = `<select class="tsel${none ? (isSb ? ' sbpick' : ' none') : ''}" data-id="${esc(g.id)}" title="Move / assign table">
+  const tsel = `<select class="tsel${none ? (isSb ? ' sbpick' : ' none') : ''}" data-id="${esc(g.id)}" title="Move / assign table"${ui.viewOnly ? ' disabled' : ''}>
     <option value="">${isSb ? 'Assign to table…' : '— Unassigned —'}</option>
     ${opts.map(o => `<option value="${o.id}"${o.id === g.table ? ' selected' : ''}>${esc(o.text)}</option>`).join('')}</select>`;
   // status: double-click the cell to change it (see openCellPick)
@@ -1119,7 +1233,7 @@ function rowHTML(g, opts, cutSet, workSet, inWorkTable) {
   if (inWorkTable) act += `<button class="wrm" data-wrm="${esc(g.id)}" title="Remove from working list">×</button>`;
   const sel = ui.sel.has(g.id);
   const cls = [sel ? 'selected' : '', cutSet?.has(g.id) ? 'cut' : '', !inWorkTable && workSet?.has(g.id) ? 'inwork' : ''].join(' ');
-  return `<tr data-id="${esc(g.id)}" draggable="true" class="${cls}">
+  return `<tr data-id="${esc(g.id)}" draggable="${!ui.viewOnly}" class="${cls}">
     <td class="c-ck"><input type="checkbox" class="ck"${sel ? ' checked' : ''}></td>
     <td class="c-seat"${g.seatNo && !Number.isInteger(g.seat) ? ' title="Not arranged yet: the first free seat"' : ''}>${g.seatNo ? `<span class="${Number.isInteger(g.seat) ? '' : 'auto'}">${g.seatNo}</span>` : ''}</td>
     <td class="c-id"${!inWorkTable && workSet?.has(g.id) ? ' title="In working list"' : ''}>${hl(g.id)}</td>
@@ -1127,13 +1241,18 @@ function rowHTML(g, opts, cutSet, workSet, inWorkTable) {
     <td class="c-remark" title="${esc(g.remark ? `${g.remark}\n` : '')}Double-click to change">${hl(g.remark || '')}</td>
     <td class="c-table">${tsel}</td>
     <td class="c-oic" title="Double-click to change">${hl(g.oic)}</td>
-    <td class="c-status">${ssel}</td>
+    <td class="c-status">${ssel}</td>${!inWorkTable && ui.dineView !== 'hide' ? `
+    <td class="c-dinner"${checkedIn(g) ? ' title="Double-click to change"' : ''}>${dinnerCell(g)}</td>` : ''}
     <td class="c-act">${act}</td></tr>`;
 }
 
 function sortGuests(gs, { key, dir }) {
   const ORDER = { arrived: 0, nodinner: 1, pending: 2, standby: 3, absent: 4 };
   if (key === 'seat') return gs.slice().sort((a, b) => (natCmp(tableLabel(a.table) || '￿', tableLabel(b.table) || '￿') || (a.seatNo ?? 1e9) - (b.seatNo ?? 1e9)) * dir || natCmp(a.id, b.id));
+  if (key === 'dinner') {   // Yes, Not asked, No, then not checked in
+    const rank = g => !checkedIn(g) ? 3 : { yes: 0, no: 2 }[dinnerOf(g)] ?? 1;
+    return gs.slice().sort((a, b) => (rank(a) - rank(b)) * dir || natCmp(a.id, b.id));
+  }
   const val = g => key === 'table' ? (tableLabel(g.table) || '￿') : key === 'org' ? (g.org || '￿') : key === 'remark' ? (g.remark || '￿') : g[key];
   return gs.slice().sort((a, b) => (key === 'status' ? ORDER[a.status] - ORDER[b.status] : natCmp(val(a), val(b))) * dir || natCmp(a.id, b.id));
 }
@@ -1275,18 +1394,18 @@ function renderList() {
   const arrange = arrangeTable(), empties = arrange && listUnfiltered() ? stats.get(arrange).slots : null;
   if (empties) empties.forEach((g, i) => { if (!g) rows.splice(i, 0, { seatRow: i }); });   // empty seats in their place
   for (const g of rows) {
-    if (g.seatRow != null) { h += `<tr class="seatrow" data-seat="${g.seatRow}"><td></td><td class="c-seat"><span class="auto">${g.seatRow + 1}</span></td><td colspan="7"><span class="seat-empty"><i class="sdot"></i>Empty</span></td></tr>`; continue; }
+    if (g.seatRow != null) { h += `<tr class="seatrow" data-seat="${g.seatRow}"><td></td><td class="c-seat"><span class="auto">${g.seatRow + 1}</span></td><td colspan="8"><span class="seat-empty"><i class="sdot"></i>Empty</span></td></tr>`; continue; }
     if (follow && (g.oic || '') !== lastOic) {
       lastOic = g.oic || '';
       const grp = rows.filter(x => (x.oic || '') === lastOic);
       const p = grp.filter(x => chipKey(x) === 'pending').length, a = grp.filter(x => chipKey(x) === 'absent').length;
       const parts = [!ui.followOmit.includes('pending') && `${p} pending`, !ui.followOmit.includes('absent') && `${a} absent`].filter(Boolean).join(' · ');
-      h += `<tr class="grouprow"><td colspan="9"><b>OIC: ${esc(lastOic || 'Not assigned')}</b><span>${parts}</span><button class="link" data-oic-select="${esc(lastOic)}">Select ${grp.length}</button></td></tr>`;
+      h += `<tr class="grouprow"><td colspan="10"><b>OIC: ${esc(lastOic || 'Not assigned')}</b><span>${parts}</span><button class="link" data-oic-select="${esc(lastOic)}">Select ${grp.length}</button></td></tr>`;
     }
     h += rowHTML(g, opts, cutSet, workSet, false);
   }
   rows = rows.filter(g => g.seatRow == null);
-  if (!rows.length && !empties) h = `<tr class="emptyrow"><td colspan="9">No guests match${ui.focusTable ? ` in ${esc(focusLabel())}` : ''}.</td></tr>`;
+  if (!rows.length && !empties) h = `<tr class="emptyrow"><td colspan="10">No guests match${ui.focusTable ? ` in ${esc(focusLabel())}` : ''}.</td></tr>`;
   tbody.innerHTML = h;
 
   const srt = listSort();
@@ -1295,9 +1414,15 @@ function renderList() {
     if (th.dataset.sort === srt.key) th.insertAdjacentHTML('beforeend', `<span class="arrow">${srt.dir > 0 ? '▲' : '▼'}</span>`);
   });
   tbody.classList.toggle('arrange', !!arrange);
+  $('#guestTable').classList.toggle('show-dinner', ui.dineView !== 'hide');
   syncCheckAll();
-  const nHidden = state.guests.length - listGuests().length;
-  $('#listFoot').innerHTML = `<span>Showing ${rows.length} of ${state.guests.length - nHidden}${nHidden ? ` <span class="muted" title="Guests and plus guests who checked in but aren't staying for dinner">· ${plural(nHidden, 'guest')} not staying for dinner hidden</span>` : ''}</span>
+  // guests not dining: hidden, with "show all" to list them too (and "hide" to hide them again)
+  const nNoDinner = state.guests.length - listGuests().length, v = ui.dineView;
+  const dl = (to, text, tip) => ` <button class="link" data-nodinner="${to}" title="${tip}">${text}</button>`;
+  const dineNote = !nNoDinner ? (v === 'hide' ? '' : dl('hide', 'hide them', 'Hide the Dining column'))   // the last one changed to Yes: still a way back
+    : v === 'hide' ? ` <span class="muted" title="Guests and plus guests who checked in but aren't dining">· ${plural(nNoDinner, 'guest')} not dining hidden</span>${dl('all', 'show all', 'Also list the guests not dining, with a Dining column to change their answer')}`
+    : ` <span class="muted">· including ${plural(nNoDinner, 'guest')} not dining</span>${dl('hide', 'hide them', 'Hide the guests not dining again')}`;
+  $('#listFoot').innerHTML = `<span>Showing ${rows.length} of ${listPool().length}${dineNote}</span>
     <span class="list-tip">Click / ${MOD}click / Shift+click to select · drag rows onto a map table or the working list · hover a list + A selects / deselects all in it · W adds selection · D deselects · X takes the selected out of the working list (none selected: clears it) · ${MOD}C ${MOD}X ${MOD}V · paste rows from Excel to import</span>`;
 }
 
@@ -1311,6 +1436,7 @@ function renderSummary() {
     const status = { green: 'All checked-in', blue: `${s.missing} missing`, red: `${s.missing} missing`, none: 'No guests' }[s.color];
     body += `<tr data-table="${t.id}" class="${focusIds().includes(t.id) ? 'focus' : ''}">
       <td><span class="tname"><span class="dot c-${s.color}"></span>${esc(t.label)}</span></td>
+      <td class="c-trmk"${t.remark ? ` title="${esc(t.remark)}"` : ''}>${esc(t.remark || '')}</td>
       <td>${s.seats}</td><td>${s.assigned}</td>
       <td>${s.arrived}<span class="meter"><i style="width:${Math.min(100, pct)}%"></i></span></td>
       <td>${s.pending}</td><td>${s.absent}</td>
@@ -1319,11 +1445,11 @@ function renderSummary() {
   }
   const un = state.guests.filter(g => !g.table && g.type !== 'standby').length;
   const sb = state.guests.filter(g => !g.table && g.type === 'standby').length;
-  body += `<tr data-table="__none" class="muted ${ui.focusTable === '__none' ? 'focus' : ''}"><td>Unassigned</td><td>–</td><td>${un}</td><td colspan="4"></td><td>${sb} standby in pool</td></tr>`;
+  body += `<tr data-table="__none" class="muted ${ui.focusTable === '__none' ? 'focus' : ''}"><td>Unassigned</td><td class="c-trmk"></td><td>–</td><td>${un}</td><td colspan="4"></td><td>${sb} standby in pool</td></tr>`;
   $('#summaryTable').innerHTML = `
-    <thead><tr><th>Table</th><th>Total seats</th><th>Assigned</th><th>Checked-in</th><th>Pending</th><th>Absent</th><th>Empty seats</th><th>Status</th></tr></thead>
+    <thead><tr><th>Table</th><th class="c-trmk">Remark</th><th>Total seats</th><th>Assigned</th><th>Checked-in</th><th>Pending</th><th>Absent</th><th>Empty seats</th><th>Status</th></tr></thead>
     <tbody>${body}</tbody>
-    <tfoot><tr><td>Total · ${rows.length} tables</td><td>${tot.seats}</td><td>${tot.assigned}</td><td>${tot.arrived}</td><td>${tot.pending}</td><td>${tot.absent}</td><td>${tot.empty}</td><td></td></tr></tfoot>`;
+    <tfoot><tr><td>Total · ${rows.length} tables</td><td class="c-trmk"></td><td>${tot.seats}</td><td>${tot.assigned}</td><td>${tot.arrived}</td><td>${tot.pending}</td><td>${tot.absent}</td><td>${tot.empty}</td><td></td></tr></tfoot>`;
 }
 
 function renderActions() {
@@ -1510,6 +1636,8 @@ function tlCfg() {
   }
   if (!Array.isArray(L.rows)) L.rows = [];
   if (!Array.isArray(L.rowAlign)) L.rowAlign = [];
+  // View: the Show boxes chosen there lie over the plan's, which stay as they are (a copy: nothing is changed in View)
+  if (ui.viewOnly && Object.keys(ui.viewFields).length) return { ...L, fields: { ...L.fields, ...ui.viewFields } };
   return L;
 }
 /* Default row alignment: centred, with the bottom row aligned right. */
@@ -1555,6 +1683,7 @@ function tlCards() {
 }
 /* Change the layout: the current cards are written out in full first, then fn edits them. */
 function editLayout(fn, msg) {
+  if (viewOnly()) return;
   pushUndo();
   const L = tlCfg();
   L.cards = tlCards().map(c => ({ id: c.id, tables: [...c.tables], title: c.title }));
@@ -1590,7 +1719,7 @@ function tlNamesHTML(tid, s, L, ctx) {
     const over = i >= s.seats ? ' over' : '';
     const cls = [`st-${g.status}`, ui.sel.has(g.id) ? 'sel' : '', ctx.cut?.has(g.id) ? 'cut' : '', ctx.matches && !ctx.matches.has(g.id) ? 'nomatch' : ''].join(' ');
     const tip = `${g.name} · ${g.id}${g.org ? `\n${g.org}` : ''}\n${STATUS[g.status]}${g.checkedInAt ? ` ${fmtTime(g.checkedInAt)}` : ''}${g.oic ? ` · OIC ${g.oic}` : ''}${g.remark ? `\nRemark: ${g.remark}` : ''}${g.dietary ? `\nDietary: ${g.dietary}` : ''}`;
-    return `<li data-gid="${esc(g.id)}"${at} draggable="true" class="${cls}${over}" title="${esc(tip)}">${no}<i class="sdot" title="${esc(STATUS[g.status])} · double-click = select every ${esc(STATUS[g.status].toLowerCase())} guest"></i>` +
+    return `<li data-gid="${esc(g.id)}"${at} draggable="${!ui.viewOnly}" class="${cls}${over}" title="${esc(tip)}">${no}<i class="sdot" title="${esc(STATUS[g.status])} · double-click = select every ${esc(STATUS[g.status].toLowerCase())} guest"></i>` +
       // the guest ID is small text under the name
       (F.id ? `<span class="tl-who"><span class="tl-nm">${hl(g.name)}</span><small class="tl-id">${hl(g.id)}</small></span>` : `<span class="tl-nm">${hl(g.name)}</span>`) +
       (F.org && g.org ? `<small class="tl-org">${hl(g.org)}</small>` : '') +
@@ -1600,6 +1729,15 @@ function tlNamesHTML(tid, s, L, ctx) {
       (F.dietary ? `<small class="tl-diet">${hl(g.dietary || '')}</small>` : '') +
       (F.time && g.checkedInAt ? `<small class="tl-time">${fmtTime(g.checkedInAt)}</small>` : '') + '</li>';
   }).join('')}</ul>`;
+}
+/* x/y in a table list's header: empty seats / seats at the table ("Full" when none is empty) */
+/* a table's remark (what it is for), after its name in the table lists; set in Design */
+const tlRemarkHTML = tid => { const r = itemById(tid)?.remark?.trim(); return r ? `<small class="tl-trmk" title="${esc(r)}">${esc(r)}</small>` : ''; };
+function tlEmptyHTML(seats, assigned, cls = 'tl-cnt') {
+  const empty = Math.max(0, seats - assigned);
+  return empty
+    ? `<span class="${cls}" title="${empty} of ${seats} seats empty">${empty}/${seats}</span>`
+    : `<span class="${cls} full" title="No empty seat (${seats} seats)">Full</span>`;
 }
 function tlCardHTML(c, L, ctx, design) {
   const ss = c.tables.map(t => stats.get(t)), multi = c.tables.length > 1;
@@ -1620,12 +1758,13 @@ function tlCardHTML(c, L, ctx, design) {
       <select class="tl-add" data-tladd="${esc(c.id)}" title="Add another table to this list"><option value="">+</option>${others.map(t => `<option value="${t.id}">Add ${esc(t.label)}</option>`).join('')}</select>
       <button class="tl-x" data-tlhide="${esc(c.id)}" title="Hide this list">×</button>`;
   } else {
-    h += `<span class="dot c-${color}"></span><b>${esc(c.title || labels)}</b>${over ? `<span class="tl-over">+${over}</span>` : ''}`;   // the numbered seat rows show the counts
+    // empty seats / seats (over capacity: the red +n instead)
+    h += `<span class="dot c-${color}"></span><b>${esc(c.title || labels)}</b>${multi ? '' : tlRemarkHTML(c.tables[0])}${tlEmptyHTML(sum('seats'), sum('assigned'))}${over ? `<span class="tl-over">+${over}</span>` : ''}`;
   }
   h += '</header>';
   c.tables.forEach((t, i) => {
     const s = ss[i];
-    if (multi) h += `<div class="tl-sub" data-tl-table="${t}" data-tl-focus="${t}"><span class="dot c-${s.color}"></span>${esc(tableLabel(t))}${design ? `<span class="n">${s.seats} seats</span>` : ''}${design ? `<button class="tl-x" data-tlsplit="${esc(c.id)}|${t}" title="Move to its own list">×</button>` : ''}</div>`;
+    if (multi) h += `<div class="tl-sub" data-tl-table="${t}" data-tl-focus="${t}"><span class="dot c-${s.color}"></span>${esc(tableLabel(t))}${design ? `<span class="n">${s.seats} seats</span>` : tlRemarkHTML(t) + tlEmptyHTML(s.seats, s.assigned, 'n')}${design ? `<button class="tl-x" data-tlsplit="${esc(c.id)}|${t}" title="Move to its own list">×</button>` : ''}</div>`;
     h += tlNamesHTML(t, s, L, ctx);
   });
   return h + '</section>';
@@ -1639,6 +1778,15 @@ function renderTableLists() {
   const cards = tlCards();
   const ss = cards.flatMap(c => c.tables.map(t => stats.get(t)));
   const arrived = ss.reduce((n, s) => n + s.arrived, 0), assigned = ss.reduce((n, s) => n + s.assigned, 0);
+  const seated = ss.flatMap(s => s.guests), oicN = new Map();
+  for (const g of seated) oicN.set(g.oic || '', (oicN.get(g.oic || '') || 0) + 1);
+  if (ui.tlOic !== 'all' && !oicN.has(ui.tlOic)) ui.tlOic = 'all';
+  const oicF = $('#tlOicF');   // floats over the canvas, next to Print
+  oicF.innerHTML = `<option value="all">All OICs</option>` +
+    [...oicN.keys()].filter(Boolean).sort(natCmp).map(o => `<option value="${esc(o)}">${esc(o)} (${oicN.get(o)})</option>`).join('') +
+    (oicN.has('') ? `<option value="">— No OIC — (${oicN.get('')})</option>` : '');
+  oicF.value = ui.tlOic;
+  oicF.classList.toggle('active', ui.tlOic !== 'all');
   $('#tlHead').innerHTML = `<button class="tl-toggle" data-tl="toggle" title="${ui.tlOpen ? 'Collapse' : 'Expand'}">▾</button><b>Table lists</b><i class="tl-n">${cards.length}</i>
     <span class="grow"></span>
     <label class="chk tl-rmchk" title="Show each guest's guest ID under the name (also on the print-out)"><input type="checkbox" data-tlfield="id"${L.fields.id ? ' checked' : ''}>Guest ID</label>
@@ -1646,7 +1794,7 @@ function renderTableLists() {
     <label class="chk tl-rmchk" title="Show each guest's remark (also on the print-out)"><input type="checkbox" data-tlfield="remark"${tlShowRemark(L) ? ' checked' : ''}>Remark</label>
     <label class="chk tl-rmchk" title="Show each guest's OIC (also on the print-out)"><input type="checkbox" data-tlfield="oic"${L.fields.oic ? ' checked' : ''}>OIC</label>
     <label class="chk tl-rmchk" title="Show each guest's dietary instruction (also on the print-out)"><input type="checkbox" data-tlfield="dietary"${L.fields.dietary ? ' checked' : ''}>Dietary</label>
-    <span class="tl-zoomer"><button data-tl="zout" title="Zoom out">−</button><span id="tlZoom">${Math.round(ui.tlView.k * 100)}%</span><button data-tl="zin" title="Zoom in">+</button><button data-tl="fit" title="Fit all lists">Fit</button></span>` +
+    <span class="tl-zoomer"><button data-tl="zout" title="Zoom out">−</button><button class="lz-pct" id="tlZoom" data-tl="z100" title="Reset to 100%">${Math.round(ui.tlView.k * 100)}%</button><button data-tl="zin" title="Zoom in">+</button><button data-tl="fit" title="Fit all lists">Fit</button></span>` +
     (design ? `<span class="tl-tip">Drag ⠿ to reorder · + combines tables · × hides</span>` : '');
 
   $('#tlSum').textContent = `${arrived}/${assigned} checked-in`;
@@ -1669,7 +1817,9 @@ function renderTableLists() {
   const ctx = {
     order: [],
     remark: tlShowRemark(L),
-    matches: ui.terms.length ? new Set(state.guests.filter(g => matchGuest(g, ui.terms)).map(g => g.id)) : null,
+    // guests that match the search and the OIC choice; the others are dimmed
+    matches: ui.terms.length || ui.tlOic !== 'all'
+      ? new Set(state.guests.filter(g => (ui.tlOic === 'all' || (g.oic || '') === ui.tlOic) && (!ui.terms.length || matchGuest(g, ui.terms))).map(g => g.id)) : null,
     cut: ui.clip?.mode === 'cut' ? new Set(ui.clip.ids) : null,
   };
   const byRows = L.layout === 'rows', ALIGN = { left: 'Align this row left', center: 'Centre this row', right: 'Align this row right' };
@@ -1864,9 +2014,13 @@ function filtersChanged() {
   }
 }
 function setMode(m) {
+  const listWas = document.body.classList.contains('list-hidden'), before = svg.getBoundingClientRect();
+  ui.viewOnly = m === 'view';
+  if (ui.viewOnly) { m = 'live'; ui.clip = null; ui.viewFields = {}; }
   ui.mode = m; ui.tool = 'select'; ui.draft = null;
   if (m === 'live') ui.selItem = null;
   savePrefs(); render();
+  if (document.body.classList.contains('list-hidden') !== listWas) { mapRect = before; mapKeepCentre(); }   // View hides / shows the right column
 }
 function setTool(t) {
   ui.tool = t; ui.draft = null;
@@ -1877,6 +2031,7 @@ function setTool(t) {
 
 
 function moveGuests(ids, tid) {
+  if (viewOnly()) return;
   tid = tid && tid !== '__none' ? tid : null;
   const m = gmap();
   const list = ids.map(id => m.get(id)).filter(g => g && g.table !== tid);
@@ -1943,6 +2098,7 @@ function setCtx(ctx) {
    - full guest list → into the table chosen in its Table filter (cut = move, copy = duplicate)
    - Working list    → adds the guests to the Working list */
 function pasteInternal(target = ui.lastList) {
+  if (viewOnly()) return;
   const clip = ui.clip;
   if (!clip) return toast('Nothing to paste');
   if (target === 'map') return toast(MAP_PASTE_MSG, { warn: true });
@@ -1999,6 +2155,7 @@ function parseDelimited(text) {
 }
 
 function importGuests(rows, source, intoWork = false) {
+  if (viewOnly()) return;
   if (!rows.length) return toast('Nothing to import', { warn: true });
   let idx = { id: 0, name: 1, org: 2, table: 3, oic: 4, status: 5, type: 6, remark: 7, dietary: 8 };
   const H = rows[0].map(h => h.trim().toLowerCase());
@@ -2091,6 +2248,7 @@ function exportCSV() {
   download(`${(state.eventName || 'guests').replace(/[^\w-]+/g, '_')}_guests.csv`, '﻿' + lines.join('\r\n'), 'text/csv');
 }
 function importProject(text) {
+  if (viewOnly()) return;
   let s;
   try { s = JSON.parse(text); } catch { return toast('Not a valid JSON file', { warn: true }); }
   if (!s || !Array.isArray(s.guests) || !Array.isArray(s.items) || !Array.isArray(s.boundaries)) return toast('JSON is missing guests / items / boundaries', { warn: true });
@@ -2102,6 +2260,7 @@ function importProject(text) {
   toast('Project imported', { undo: true, ok: true });
 }
 function replaceState(s, msg) {
+  if (viewOnly()) return;
   pushUndo();
   migrateGroups(s.guests || []); if (s.guests) migrateV2(s);
   state = s;
@@ -2346,6 +2505,7 @@ window.addEventListener('pointermove', e => {
     }
     case 'guests': {
       if (!ui.sel.size) break;
+      if (ui.viewOnly) break;
       const ghost = $('#ghost');
       if (mapTrash.hidden) showTlTrash(true);
       const el = document.elementFromPoint(e.clientX, e.clientY);
@@ -2480,6 +2640,11 @@ function zoomStep(dir) {
 $('#zoomIn').onclick = () => zoomStep(1);
 $('#zoomOut').onclick = () => zoomStep(-1);
 $('#zoomFit').onclick = fit;
+$('#zoomLabel').onclick = () => {   // the % resets to 100%, keeping the middle of the view where it is
+  const r = svg.getBoundingClientRect();
+  zoomAt(r.left + r.width / 2, r.top + r.height / 2, 1 / ui.view.k);
+  ui.view.k = 1; applyView();
+};
 
 $$('[data-tool]').forEach(b => b.addEventListener('click', () => setTool(b.dataset.tool)));
 $$('#modeSeg button').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
@@ -2491,9 +2656,10 @@ $('#props').addEventListener('input', e => {
   const prop = e.target.dataset.prop, s = shapeById(ui.selItem);
   if (!prop || !s) return;
   const v = e.target.value, num = parseFloat(v);
-  if (prop !== 'label' && !Number.isFinite(num)) return;
+  if (prop !== 'label' && prop !== 'remark' && !Number.isFinite(num)) return;
   if (!propsUndo) { pushUndo(); propsUndo = true; }
   if (prop === 'label') s.label = v;
+  else if (prop === 'remark') { if (v.trim()) s.remark = v; else delete s.remark; }
   else if (prop === 'seats') s.seats = clamp(Math.round(num), 0, 40);
   else if (prop === 'd') s.w = s.h = clamp(num, 40, 400);
   else if (prop === 'w') s.w = clamp(num, 30, 3000);
@@ -2563,9 +2729,26 @@ function bindResizeHandle(el, cursor, begin) {
   });
 }
 // no row drag or text selection can start while a handle is being dragged
-document.addEventListener('dragstart', e => { if (document.body.classList.contains('resizing')) e.preventDefault(); }, true);
+document.addEventListener('dragstart', e => {
+  if (!document.body.classList.contains('resizing') && !ui.viewOnly) return;
+  e.preventDefault();
+  if (ui.viewOnly) e.stopImmediatePropagation();   // View: nothing is dragged, so the lists never show the trash
+}, true);
 document.addEventListener('selectstart', e => { if (document.body.classList.contains('resizing')) e.preventDefault(); }, true);
 
+/* The map pane changed width (the right column shown / hidden): same zoom and centre, or fit when not at a zoom step. */
+let mapRect = null;
+function mapKeepCentre() {
+  applyListLayout();
+  const after = svg.getBoundingClientRect();
+  if (mapRect && atZoomStep()) { ui.view.x += (after.width - mapRect.width) / 2; ui.view.y += (after.height - mapRect.height) / 2; applyView(); }
+  else fit();
+  mapRect = after;
+}
+$('#listToggle').addEventListener('click', () => {
+  mapRect = svg.getBoundingClientRect();
+  ui.viewList = !ui.viewList; savePrefs(); renderToolbar(); mapKeepCentre();
+});
 bindResizeHandle($('#splitter'), 'col-resize', () => {
   const main = $('#split').getBoundingClientRect();
   const keepZoom = atZoomStep();
@@ -2890,7 +3073,13 @@ const applyShowTime = () => {     // the Show checked-in time / Show seat checkb
   $('#showSeatToggle').checked = ui.showSeat; $('#guestsView').classList.toggle('hide-seat', !ui.showSeat);
 };
 $('#showTimeToggle').addEventListener('change', e => { ui.showTime = e.target.checked; savePrefs(); applyShowTime(); });
+$('#seatNoToggle').checked = ui.mapSeatNo;
+$('#seatNoToggle').addEventListener('change', e => { ui.mapSeatNo = e.target.checked; savePrefs(); renderMapSoon(); });
 $('#showSeatToggle').addEventListener('change', e => { ui.showSeat = e.target.checked; savePrefs(); applyShowTime(); });
+$('#listFoot').addEventListener('click', e => {   // "show all" / "hide them": the guests not staying for dinner
+  const b = e.target.closest('[data-nodinner]');
+  if (b) { ui.dineView = b.dataset.nodinner; filtersChanged(); }
+});
 applyShowTime();
 $('#ckWork').addEventListener('change', e => {
   ui.lastList = 'work';
@@ -2983,13 +3172,14 @@ const TL_FIELD_DEFAULTS = { org: true, id: true, oic: false, dietary: false };  
 function resetView() {
   const F = tlCfg().fields;
   const fieldsChanged = 'remark' in F || Object.entries(TL_FIELD_DEFAULTS).some(([k, v]) => !!F[k] !== v);
-  if (fieldsChanged) editLayout(L => { const { remark, ...rest } = L.fields; L.fields = { ...rest, ...TL_FIELD_DEFAULTS }; });
+  if (ui.viewOnly) ui.viewFields = { ...TL_FIELD_DEFAULTS, remark: null };   // View: only this browser's Show boxes are reset
+  else if (fieldsChanged) editLayout(L => { const { remark, ...rest } = L.fields; L.fields = { ...rest, ...TL_FIELD_DEFAULTS }; });
   const d = VIEW_DEFAULTS;
   Object.assign(ui, {
     split: d.split, tlOpen: d.tlOpen, tlH: defaultTlH(), workOpen: d.workOpen, workH: d.workH, workW: d.workW,
-    listZoom: 1, workZoom: 1, showTime: false, showSeat: true, hintHidden: true,
+    listZoom: 1, workZoom: 1, showTime: false, showSeat: true, dineView: 'hide', mapSeatNo: true, hintHidden: true,
     selItem: null, focusTable: null, focusMore: [], filter: 'all', fStatuses: [], followOmit: [],
-    group: 'all', org: 'all', remark: 'all', query: '', terms: [], sort: { key: 'id', dir: 1 },
+    group: 'all', org: 'all', remark: 'all', tlOic: 'all', query: '', terms: [], sort: { key: 'id', dir: 1 },
     workSort: { key: null, dir: 1 },
     workF: { open: false, q: '', terms: [], status: 'all', statuses: [], table: '', org: 'all' },
     sel: new Set(), anchor: null, cursor: null, cursorAnchor: null, lastList: 'main',
@@ -3003,7 +3193,7 @@ function resetView() {
   syncSelection();
   for (const el of [$('#listWrap'), $('#workWrap')]) el.scrollTop = el.scrollLeft = 0;
   requestAnimationFrame(() => { fit(); tlFit(); });
-  toast(fieldsChanged ? 'View reset · table list options back to the defaults' : 'View reset', { undo: fieldsChanged });
+  toast(fieldsChanged ? 'View reset · table list options back to the defaults' : 'View reset', { undo: fieldsChanged && !ui.viewOnly });
 }
 $('#resetViewBtn').addEventListener('click', resetView);
 
@@ -3061,7 +3251,10 @@ tlPanel.addEventListener('click', e => {
   if (Date.now() - tlPanEnd < 300 && tlGridEl.contains(e.target)) return;
   const t = e.target, act = t.closest('[data-tl]')?.dataset.tl;
   if (act === 'toggle') return toggleTableLists();
-  if (act === 'zin' || act === 'zout') { const r = $('#tlGrid').getBoundingClientRect(); return tlZoomAt(r.left + r.width / 2, r.top + r.height / 2, act === 'zin' ? 1.25 : 0.8); }
+  if (act === 'zin' || act === 'zout' || act === 'z100') {   // the % between − and + resets to 100%
+    const r = $('#tlGrid').getBoundingClientRect();
+    return tlZoomAt(r.left + r.width / 2, r.top + r.height / 2, act === 'z100' ? 1 / ui.tlView.k : act === 'zin' ? 1.25 : 0.8);
+  }
   if (act === 'fit') return tlFit();
   if (act === 'print') return togglePrintMenu(t.closest('[data-tl]'));
   if (act === 'floorrows') return editLayout(L => { const rows = floorRows(L.cards); L.cards = rows.flat(); L.rows = rows.map(r => r.length); L.rowAlign = tlDefaultAlign(L.rows.length); L.layout = 'rows'; }, 'Lists arranged like the floor plan');
@@ -3131,6 +3324,8 @@ tlPanel.addEventListener('change', e => {
     return editLayout(L => { L.rows = rows; });
   }
   if (d.tlset) return editLayout(L => { L[d.tlset] = d.tlset === 'cols' ? +t.value : t.value; });
+  if (d.tloic !== undefined) { ui.tlOic = t.value; return renderTableLists(); }
+  if (d.tlfield && ui.viewOnly) { ui.viewFields = { ...ui.viewFields, [d.tlfield]: t.checked }; savePrefs(); return render(); }
   if (d.tlfield) return editLayout(L => { L.fields = { ...L.fields, [d.tlfield]: t.checked }; });
   if (d.tladd && t.value) {
     const tid = t.value;
@@ -3296,12 +3491,14 @@ tlPanel.addEventListener('dragend', () => { tlMarkDrop(null); showTlTrash(false)
    dropping guests on one takes them off their table. */
 const tlTrash = $('#tlTrash'), mapTrash = $('#mapTrash'), TRASHES = [tlTrash, mapTrash];
 function showTlTrash(on) {
+  if (ui.viewOnly) on = false;
   if (on) tlTrash.style.top = ($('#tlGrid').offsetTop + 10) + 'px';
   tlTrash.hidden = !on || !ui.tlOpen;
   mapTrash.hidden = !on;
   TRASHES.forEach(t => t.classList.remove('over'));
 }
 function unassignGuests(ids) {
+  if (viewOnly()) return;
   ids = ids.filter(id => guestById(id)?.table);
   if (!ids.length) return toast('Those guests have no table');
   moveGuests(ids, null);
@@ -3490,12 +3687,13 @@ document.addEventListener('copy', e => {
 });
 document.addEventListener('cut', e => {
   if (!clipboardActive() || !ui.sel.size) return;
-  const tsv = doCopy('cut');
+  const tsv = doCopy(ui.viewOnly ? 'copy' : 'cut');
   if (tsv) { e.clipboardData.setData('text/plain', tsv); e.preventDefault(); }
 });
 document.addEventListener('paste', e => {
   if (dlg.open || isTextField(document.activeElement)) return;
   e.preventDefault();
+  if (viewOnly()) return;
   if (ui.lastList === 'map') return toast(MAP_PASTE_MSG, { warn: true });
   const text = (e.clipboardData?.getData('text/plain') || '').replace(/\r\n?/g, '\n');
   const ours = ui.clip && (!text.trim() || text.trim() === ui.clip.tsv.trim());
@@ -3544,7 +3742,20 @@ $('#fileInput').addEventListener('change', async e => {
 /* ---------- in-cell picker: double-click Remark, OIC or Status in the guest list / working list ----------
    Shows the values already in use (with how many guests have each) to pick from; Remark and OIC also take
    a new value typed in the box. When the row is part of a selection the change goes to every selected guest. */
-const CELL_FIELDS = { 'c-remark': ['remark', 'Remark'], 'c-oic': ['oic', 'OIC'], 'c-status': ['status', 'Status'] };
+const CELL_FIELDS = { 'c-remark': ['remark', 'Remark'], 'c-oic': ['oic', 'OIC'], 'c-status': ['status', 'Status'], 'c-dinner': ['dinner', 'Dining'] };
+/* Dining (guest list, while the guests not dining are shown): staff change a checked-in guest's answer when they
+   change their mind. It goes on their latest check-in, marked dinnerSet for syncing back; No frees their seat,
+   Yes takes it again (their table is kept). */
+const DINING_ACTIONS = [
+  { v: 'yes', label: 'Yes', cls: 'dn yes' },
+  { v: 'no', label: 'No', cls: 'dn no' },
+];
+function setDining(g, v) {
+  const c = g.checkins?.[g.checkins.length - 1];
+  if (!c) return;
+  c.dinner = v;
+  c.dinnerSet = { at: Date.now(), via: 'planner' };
+}
 let cellPick = null;
 function closeCellPick() {
   if (!cellPick) return;
@@ -3555,10 +3766,10 @@ function closeCellPick() {
   cellPick = null;
 }
 /* Status itself is worked out from the check-in system's facts; the picker changes the facts behind it:
-     Checked-in  adds a check-in made in the planner (no dinner answer: the dinner question is the kiosk's)
+     Checked-in  adds a check-in made in the planner (no dining answer: staff can set one in the Dining column)
      Pending     removes the check-ins, and an Absent / Declined RSVP goes back to what it was (or Confirmed)
      Absent      removes the check-ins and sets the RSVP to Absent (the RSVP it had is kept in rsvpWas)
-   The dinner answer is never changed here. */
+   The dining answer is changed in the Dining column instead (setDining). */
 const isAbsentRsvp = r => r === 'absent' || r === 'declined';
 const STATUS_ACTIONS = [
   { v: 'arrived', label: 'Checked-in', cls: 'ssel st-arrived' },
@@ -3575,6 +3786,7 @@ function setStatus(g, v) {
 }
 function cellPickOptions(field) {
   if (field === 'status') return STATUS_ACTIONS;
+  if (field === 'dinner') return DINING_ACTIONS;
   const m = new Map();
   for (const g of state.guests) {
     const v = String(g[field] || '').trim();
@@ -3585,13 +3797,18 @@ function cellPickOptions(field) {
   return [...m.values()].sort((a, b) => natCmp(a.label, b.label));
 }
 function openCellPick(td, id, cellClass = [...td.classList].find(c => CELL_FIELDS[c])) {
+  if (viewOnly()) return;
   closeCellPick();
   const [field, name] = CELL_FIELDS[cellClass] || [];
   const g = guestById(id);
   if (!field || !g) return;
-  const ids = ui.sel.has(id) && ui.sel.size > 1 ? [...ui.sel] : [id];
-  const cur = field === 'status' ? statusState(g) : String(g[field] || '').trim();
-  const typed = field !== 'status', all = cellPickOptions(field);
+  let ids = ui.sel.has(id) && ui.sel.size > 1 ? [...ui.sel] : [id];
+  if (field === 'dinner') {   // only a checked-in guest has a dining answer
+    ids = ids.filter(i => checkedIn(guestById(i) || {}));
+    if (!ids.length) return toast('Not checked in yet: no dining answer to change');
+  }
+  const cur = field === 'status' ? statusState(g) : field === 'dinner' ? (dinnerOf(g) || '') : String(g[field] || '').trim();
+  const typed = field !== 'status' && field !== 'dinner', all = cellPickOptions(field);
   const el = document.createElement('div');
   el.className = 'cell-pick';
   el.innerHTML = `<div class="cp-head">${esc(name)}${ids.length > 1 ? ` · ${plural(ids.length, 'guest')}` : ''}</div>` +
@@ -3647,22 +3864,28 @@ function openCellPick(td, id, cellClass = [...td.classList].find(c => CELL_FIELD
   if (q) q.focus(); else { active = Math.max(0, shown.findIndex(o => o.v === cur)); draw(); list.querySelector('.active')?.focus(); }
 }
 function applyCellPick(field, name, ids, value) {
+  if (viewOnly()) return;
   closeCellPick();
-  const gs = ids.map(guestById).filter(g => g && (field === 'status' ? statusState(g) !== value : String(g[field] || '').trim() !== value));
+  const now = g => field === 'status' ? statusState(g) : field === 'dinner' ? dinnerOf(g) : String(g[field] || '').trim();
+  const gs = ids.map(guestById).filter(g => g && now(g) !== value && (field !== 'dinner' || checkedIn(g)));
   if (!gs.length) return;
   pushUndo();
   for (const g of gs) {
-    if (field !== 'status') { g[field] = value; continue; }
-    setStatus(g, value);
+    if (field === 'status') setStatus(g, value);
+    else if (field === 'dinner') setDining(g, value);
+    else g[field] = value;
   }
   afterChange();
-  const shown = field === 'status' ? STATUS_ACTIONS.find(o => o.v === value).label : value || `no ${name}`;
-  toast(`${gs.length === 1 ? gs[0].name : plural(gs.length, 'guest')}: ${name} → ${shown}`, { undo: true });
+  const shown = field === 'status' ? STATUS_ACTIONS.find(o => o.v === value).label : field === 'dinner' ? DINING_ACTIONS.find(o => o.v === value).label : value || `no ${name}`;
+  const seat = field !== 'dinner' ? '' : value === 'no' ? ' · seat freed'
+    : gs.length === 1 && gs[0].table ? ` · back at ${tableLabel(gs[0].table)}` : ' · back in their seats';
+  toast(`${gs.length === 1 ? gs[0].name : plural(gs.length, 'guest')}: ${name} → ${shown}${seat}`, { undo: true });
 }
 
 /* guest dialog */
 let editingId = null;
 function openGuestDialog(id) {
+  if (viewOnly()) return;
   // edit only: the planner never creates guests
   const g = id && guestById(id);
   if (!g) return;

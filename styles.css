@@ -52,6 +52,10 @@ select.btn { padding-right: 6px; }
 .seg button { border: 0; background: transparent; padding: 5px 12px; border-radius: 6px; color: var(--muted); font-weight: 500; }
 .seg button.on { background: #fff; color: var(--text); box-shadow: 0 1px 2px rgba(16,24,40,.12); }
 .seg.small button { padding: 3px 10px; font-size: 12px; }
+/* View only: nothing to drag, move or import */
+.view-only #bulkMove, .view-only #menu [data-act^="import"], .view-only #menu [data-act^="load-demo"], .view-only #menu [data-act="clear-all"], .view-only #menu hr { display: none; }
+.view-only [draggable="true"] { cursor: default; }
+.view-only .tsel:disabled { opacity: 1; cursor: default; }
 
 /* ---------- top bar ---------- */
 .topbar {
@@ -80,6 +84,12 @@ select.btn { padding-right: 6px; }
 .pane { position: relative; min-width: 0; }
 .map-pane { flex: 0 0 var(--split); overflow: hidden; background: #eceff3; }
 .list-pane { flex: 1; display: flex; flex-direction: column; background: var(--panel); }
+/* View only: the right column can be hidden (the map and table lists take the whole width) */
+.list-toggle { display: none; }
+.view-only .list-toggle { display: inline-flex; }
+.list-toggle.on { background: var(--accent-bg); color: var(--accent); border-color: var(--accent); }
+.list-hidden .list-pane, .list-hidden .splitter { display: none; }
+.list-hidden .map-pane { flex: 1 1 auto; }
 /* same bar + grip as the table-list and working-list resizers, turned upright */
 .splitter { width: 7px; flex: none; z-index: 5; cursor: col-resize; position: relative; background: var(--line); border-left: 1px solid var(--line-2); }
 .splitter::after { content: ''; position: absolute; top: 50%; left: 2px; width: 3px; height: 36px; margin-top: -18px; border-radius: 2px; background: #b9c0cc; }
@@ -115,7 +125,9 @@ select.btn { padding-right: 6px; }
 .table.drop .top { fill: var(--accent-bg); stroke: var(--accent); stroke-width: 4; }
 .table.dim { opacity: .28; }
 .tlabel { font-size: 15px; font-weight: 700; fill: #101828; text-anchor: middle; pointer-events: none; }
+.seatno { font-size: 8.5px; font-weight: 600; fill: #667085; text-anchor: middle; dominant-baseline: central; pointer-events: none; font-variant-numeric: tabular-nums; }
 .tcount { font-size: 11px; fill: #475467; text-anchor: middle; pointer-events: none; font-variant-numeric: tabular-nums; }
+.trmk { font-size: 9.5px; font-style: italic; fill: #667085; text-anchor: middle; pointer-events: none; }   /* the table's remark */
 .tover { font-size: 10px; font-weight: 700; fill: var(--red); text-anchor: middle; pointer-events: none; }
 
 .seat { stroke-width: 1.6; cursor: pointer; transition: opacity .15s; }
@@ -149,10 +161,8 @@ select.btn { padding-right: 6px; }
 .mode-live .tools { display: none; }
 .live-label { display: none; align-items: center; gap: 8px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font-weight: 600; box-shadow: 0 4px 12px rgba(16,24,40,.08); }
 .mode-live .live-label { display: flex; }
-.pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 0 rgba(22,163,74,.6); animation: pulse 1.8s infinite; }
-@keyframes pulse { 70% { box-shadow: 0 0 0 8px rgba(22,163,74,0); } 100% { box-shadow: 0 0 0 0 rgba(22,163,74,0); } }
 
-.legend { position: absolute; left: 12px; bottom: 12px; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; background: rgba(255,255,255,.94); border: 1px solid var(--line); border-radius: 10px; padding: 7px 11px; font-size: 11.5px; color: #475467; max-width: calc(100% - 210px); }
+.legend { position: absolute; left: 12px; bottom: 12px; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; background: rgba(255,255,255,.94); border: 1px solid var(--line); border-radius: 10px; padding: 7px 11px; font-size: 11.5px; color: #475467; max-width: calc(100% - 300px); }
 .legend span { display: inline-flex; align-items: center; gap: 5px; }
 .legend .sep { width: 1px; height: 14px; background: var(--line); }
 .legend .lg-h { font-weight: 600; color: #344054; }
@@ -171,6 +181,8 @@ select.btn { padding-right: 6px; }
 .zoom button { border: 0; background: none; height: 30px; min-width: 30px; padding: 0 8px; font-size: 14px; }
 .zoom button:hover { background: var(--gray-bg); }
 .zoom span { font-size: 11px; color: var(--muted); width: 40px; text-align: center; font-variant-numeric: tabular-nums; }
+.zoom-chk { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 10px; font-size: 11.5px; color: #475467; border-right: 1px solid var(--line); cursor: pointer; user-select: none; white-space: nowrap; }
+.zoom-chk input { margin: 0; }
 .map-hint { position: absolute; left: 12px; top: 70px; font-size: 11.5px; color: #475467; background: rgba(255,255,255,.85); padding: 4px 10px; border-radius: 20px; pointer-events: none; max-width: calc(100% - 290px); border-radius: 10px; line-height: 1.45; }
 
 .props, .focus-card { position: absolute; top: 12px; right: 12px; width: 236px; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 12px; box-shadow: 0 8px 24px rgba(16,24,40,.12); z-index: 4; display: flex; flex-direction: column; gap: 9px; }
@@ -253,6 +265,13 @@ th.c-id { white-space: nowrap; }
 .c-table { width: 128px; }
 .c-oic { width: 96px; color: #475467; overflow: hidden; text-overflow: ellipsis; max-width: 96px; }
 .c-status { width: 88px; }
+/* Dining column: only while the guests not dining are shown ("show all" under the list) */
+#guestTable:not(.show-dinner) .c-dinner { display: none; }
+.c-dinner { width: 70px; }
+.dn { font-size: 12px; font-weight: 600; }
+.dn.yes { color: var(--green, #067647); }
+.dn.no { color: var(--red); }
+.dn.ask { color: #98a2b3; font-weight: 400; }
 .c-act { width: 76px; text-align: right; }
 td.c-name { max-width: 1px; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
 mark { background: #fef08a; color: inherit; border-radius: 2px; padding: 0 1px; }
@@ -263,7 +282,7 @@ mark { background: #fef08a; color: inherit; border-radius: 2px; padding: 0 1px; 
 .tsel.none { color: var(--muted); font-style: italic; }
 .tsel.sbpick { border: 1px dashed #c4b5fd; color: #6b21a8; background: #faf5ff; font-style: normal; }
 .ssel { appearance: none; -webkit-appearance: none; border: 0; border-radius: 20px; padding: 3px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
-.ssel.st-arrived { background: var(--green-bg); color: #166534; }
+.ssel.st-arrived, .ssel.st-nodinner { background: var(--green-bg); color: #166534; }   /* not dining: still checked in */
 .ssel.st-pending { background: var(--pending-bg); color: #92400e; }
 .ssel.st-absent { background: var(--red-bg); color: #991b1b; }
 .mini { border: 1px solid var(--green); color: var(--green); background: #fff; border-radius: 6px; font-size: 12px; font-weight: 600; padding: 3px 8px; }
@@ -284,7 +303,8 @@ mark { background: #fef08a; color: inherit; border-radius: 2px; padding: 0 1px; 
 .summary tbody tr { cursor: pointer; }
 .summary tbody tr:hover td { background: #f9fafb; }
 .summary tbody tr.focus td { background: var(--accent-bg); }
-.summary .tname { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.summary .tname { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; white-space: nowrap; }
+.summary .c-trmk { text-align: left; color: #667085; font-size: 12px; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }   /* the table's remark */
 .summary tfoot td { font-weight: 700; background: #f9fafb; position: sticky; bottom: 0; border-top: 1px solid var(--line); }
 .summary .muted td { color: var(--muted); }
 .meter { display: inline-block; width: 54px; height: 6px; background: var(--gray-bg); border-radius: 3px; margin-left: 8px; vertical-align: 1px; overflow: hidden; }
@@ -415,7 +435,8 @@ td.c-name .org { font-size: 11px; font-weight: 400; color: #667085; line-height:
 .work-filters select.active { border-color: var(--teal); color: #0f766e; font-weight: 600; }
 .work-filters .chips { padding: 0; }
 .work-shown { font-size: 11.5px; color: #0f766e; font-weight: 600; }
-.work-filters .link, .emptyrow .link { border: 0; background: none; color: #0f766e; font-weight: 600; font-size: 12px; padding: 0; cursor: pointer; }
+#listFoot .link { margin-left: 6px; }
+#listFoot .link, .work-filters .link, .emptyrow .link { border: 0; background: none; color: #0f766e; font-weight: 600; font-size: 12px; padding: 0; cursor: pointer; }
 .grid tbody tr { scroll-margin-top: 36px; }
 
 /* ---------- //regex search ---------- */
@@ -517,9 +538,12 @@ body.resizing, body.resizing * { user-select: none !important; cursor: var(--res
 .tl-card.dragging { opacity: .4; }
 .tl-ch { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-bottom: 1px solid #f0f2f5; cursor: pointer; min-height: 32px; }
 .tl-ch:hover { background: #f9fafb; }
-.tl-ch b { font-size: 13px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-ch b { font-size: 13px; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-trmk { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 500; color: #667085; }   /* the table's remark, after its name */
+.tl-ch .tl-cnt { margin-left: auto; }
 .tl-cnt { font-size: 11.5px; font-weight: 600; color: #344054; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tl-cnt small { font-weight: 400; color: var(--muted); }
+.tl-cnt.full, .tl-sub .n.full { color: var(--muted); font-weight: 500; }   /* no empty seat left */
 .tl-over { font-size: 10.5px; font-weight: 700; color: #fff; background: var(--red); border-radius: 999px; padding: 0 6px; }
 .tl-sub { display: flex; align-items: center; gap: 6px; padding: 3px 8px; font-size: 11.5px; font-weight: 600; background: #f9fafb; border-bottom: 1px solid #f0f2f5; cursor: pointer; }
 .tl-sub span.n { margin-left: auto; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -541,6 +565,8 @@ body.resizing, body.resizing * { user-select: none !important; cursor: var(--res
 .tl-nm { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tl-rmchk { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: #475467; cursor: pointer; user-select: none; }
 .tl-rmchk input { margin: 0; }
+.tl-oicf { font: inherit; font-size: 13px; font-weight: 600; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 0 8px; background: #fff; box-shadow: 0 4px 12px rgba(16,24,40,.08); max-width: 190px; cursor: pointer; }
+.tl-oicf.active { border-color: var(--accent); background: var(--accent-bg); color: var(--accent); font-weight: 600; }
 .tl-names small { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
 .tl-names .tl-who { flex: 0 1 auto; min-width: 0; display: flex; flex-direction: column; }
 .tl-names .tl-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 8px; line-height: 9px; margin: -2px 0 2px; color: #98a2b3; }
@@ -553,11 +579,12 @@ body.resizing, body.resizing * { user-select: none !important; cursor: var(--res
 .tl-names .tl-rmk { flex: none; width: 90px; margin-left: auto; overflow: hidden; text-overflow: ellipsis; color: #b45309; }
 /* the first of remark / OIC / dietary takes the spare room, so the columns line up */
 .tl-names :is(.tl-rmk, .tl-oic) ~ :is(.tl-oic, .tl-diet), .tl-names :is(.tl-rmk, .tl-oic, .tl-diet) ~ .tl-time { margin-left: 0; }
-/* Print: a floating card over the canvas's top-left corner, the same look as the map's "Live floor map" label */
+/* Print: a floating card over the canvas's top-left corner, the same look as the map's "Floor map" label */
 .tl-canvas { flex: 1; position: relative; min-height: 0; display: flex; flex-direction: column; }
 .tl-canvas > .tl-grid { flex: 1; }
 .tlists.collapsed .tl-canvas { display: none; }
-.tl-printbtn { position: absolute; left: 12px; top: 12px; z-index: 6; display: flex; align-items: center; gap: 7px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 7px 12px; font: inherit; font-size: 13px; font-weight: 600; color: var(--text); box-shadow: 0 4px 12px rgba(16,24,40,.08); cursor: pointer; }
+.tl-tools { position: absolute; left: 12px; top: 12px; z-index: 6; display: flex; align-items: stretch; gap: 6px; }   /* Print + the OIC dropdown, the same height */
+.tl-printbtn { display: flex; align-items: center; gap: 7px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 7px 12px; font: inherit; font-size: 13px; font-weight: 600; color: var(--text); box-shadow: 0 4px 12px rgba(16,24,40,.08); cursor: pointer; }
 .tl-printbtn:hover { background: var(--gray-bg); }
 .tl-print-menu { position: fixed; right: auto; top: 0; min-width: 210px; max-width: 250px; }
 .tl-print-menu .pm-h { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; padding: 4px 10px 2px; }
@@ -579,11 +606,15 @@ body.resizing, body.resizing * { user-select: none !important; cursor: var(--res
 .tl-sub .tl-x { font-size: 13px; padding: 0 3px; }
 .tlists.design .tl-card { border-style: dashed; border-top-style: solid; }
 
+/* narrow screens: the floor map and the table lists share one screen's height (less a strip, so a swipe
+   there still scrolls down to the guest list); the bar between them trades space, as on a wide screen */
 @media (max-width: 860px) {
-  .map-pane { height: auto; }
-  .map-area { flex: none; height: 60vh; }
-  .tl-resizer { display: none; }
-  .tlists { flex: none; max-height: 70vh; }
+  .map-pane { height: calc(100vh - 48px); height: calc(100svh - 48px); }
+  .map-area { flex: 1 1 auto; min-height: 120px; }
+  .tl-resizer { height: 16px; }                                    /* thick enough for a finger */
+  .tl-resizer::after { top: 6px; width: 44px; height: 4px; margin-left: -22px; }
+  .tlists { flex: 0 0 min(var(--tlH, 300px), calc(100% - 160px)); }   /* a height saved on a bigger screen still leaves the map */
+  .tlists.collapsed { flex-basis: auto; }
 }
 
 /* status chip taken away from All (Shift/⌘-click) */
@@ -616,6 +647,8 @@ body.resizing, body.resizing * { user-select: none !important; cursor: var(--res
 .tl-zoomer button { border: 0; background: none; height: 30px; min-width: 30px; padding: 0 8px; font-size: 14px; }
 .tl-zoomer button:hover { background: var(--gray-bg); }
 .tl-zoomer span { font-size: 11px; color: var(--muted); width: 40px; text-align: center; font-variant-numeric: tabular-nums; }
+/* the % in the map's and the table lists' zoom bars: click to reset to 100% (like the guest lists') */
+.zoom button.lz-pct, .tl-zoomer button.lz-pct { font-size: 11px; color: var(--muted); min-width: 40px; width: 40px; padding: 0; font-variant-numeric: tabular-nums; }
 /* guest list / working list zoom: the table is scaled, the scroll area keeps its size (so more rows fit) */
 .list-zoomer { margin: 0; }
 /* floats over the bottom-right corner of its list (above the horizontal scrollbar), taking no room */
@@ -627,7 +660,6 @@ body.resizing, body.resizing * { user-select: none !important; cursor: var(--res
 .list-zoomer .lz-pct { font-size: 11px; color: var(--muted); width: 44px; padding: 0; font-variant-numeric: tabular-nums; }
 .list-zoomer.zoomed .lz-pct { color: var(--accent); font-weight: 600; }
 .tl-design .tl-rows { width: 92px; height: 26px; border: 1px solid #c7d2fe; border-radius: 6px; padding: 0 6px; font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-@media (max-width: 860px) { .tl-canvas > .tl-grid { height: 55vh; flex: none; } }
 
 /* each row of table lists: centre (default) / left / right; set in Design with the buttons at its left */
 .tl-row { position: relative; }

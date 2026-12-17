@@ -24,7 +24,7 @@
 </script>
 <title>RSVP Table Planner</title>
 <!-- ?v= : change it whenever app.js or styles.css change, so browsers can't mix a new page with old cached files -->
-<link rel="stylesheet" href="styles.css?v=20261216j">
+<link rel="stylesheet" href="styles.css?v=20261218i">
 </head>
 <body class="mode-live">
 
@@ -43,7 +43,10 @@
     <div class="seg" id="modeSeg" role="tablist" aria-label="Mode">
       <button data-mode="design" title="Edit the floor plan">Design</button>
       <button data-mode="live" title="Registration / live attendance">Live</button>
+      <button data-mode="view" title="View only: look, search, filter and select, but nothing can be dragged, moved to a table or edited">View</button>
     </div>
+    <!-- View only: show / hide the right column (guest list + working list) -->
+    <button class="btn icon list-toggle" id="listToggle" title="Show the guest list" aria-label="Show or hide the guest list"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="3.5" width="15" height="13" rx="2"/><path d="M12 3.5v13"/><path d="M14 7h1.5M14 10h1.5M14 13h1.5" stroke-linecap="round"/></svg></button>
     <button class="btn icon hint-btn" id="hintToggle" title="Show tips">?</button>
     <button class="btn icon" id="resetViewBtn" title="Reset view: default split and panel sizes, fit map and table lists" aria-label="Reset view"><svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="3.5" width="15" height="13" rx="2"/><path d="M10 3.5v13M10 10.5h7.5"/></svg></button>
     <button class="btn icon" id="undoBtn" title="Undo">↶</button>
@@ -88,7 +91,7 @@
         <button data-tool="door" title="Door / entrance (D): click near a wall to snap onto it">
           <svg viewBox="0 0 20 20"><path d="M2 17h16" stroke-width="1.8"/><path d="M5 17V3h9v14" fill="none" stroke-width="1.6"/><circle cx="11.5" cy="10.5" r="1.1"/></svg><span>Door</span></button>
       </div>
-      <div class="live-label" id="liveLabel"><span class="pulse"></span>Live floor map</div>
+      <div class="live-label" id="liveLabel">Floor map</div>
     </div>
 
     <svg id="svg" tabindex="-1">
@@ -113,8 +116,9 @@
       <span><i class="sw c-none"></i>No guests</span>
     </div>
     <div class="zoom">
+      <label class="zoom-chk" title="Show each seat's number beside it"><input type="checkbox" id="seatNoToggle" checked>Seat no.</label>
       <button id="zoomOut" title="Zoom out">−</button>
-      <span id="zoomLabel">100%</span>
+      <button class="lz-pct" id="zoomLabel" title="Reset to 100%">100%</button>
       <button id="zoomIn" title="Zoom in">+</button>
       <button id="zoomFit" title="Fit to screen">Fit</button>
     </div>
@@ -130,8 +134,11 @@
         <div class="tl-grid" id="tlGrid"></div>
         <!-- checked-in count: floats over the canvas's bottom-left corner, like the map's legend -->
         <div class="tl-sum" id="tlSum"></div>
-        <!-- floats over the canvas's top-left corner, like the map's "Live floor map" label -->
+        <!-- float over the canvas's top-left corner, like the map's "Floor map" label -->
+        <div class="tl-tools">
         <button class="tl-printbtn" data-tl="print" title="Print the table lists on A3 (for the hotel)"><svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M5.5 7V2.5h9V7M5.5 14.5h-2a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h13a1 1 0 0 1 1 1v5.5a1 1 0 0 1-1 1h-2"/><path d="M5.5 11.5h9v6h-9z"/></svg>Print ▾</button>
+        <select class="tl-oicf" id="tlOicF" data-tloic title="Show one OIC's guests (the others are dimmed)"></select>
+        </div>
       </div>
       <!-- shown while a guest is dragged from the table lists: drop here to unassign the table -->
       <div class="tl-trash" id="tlTrash" hidden><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Unassign</span></div>
@@ -175,8 +182,8 @@
       <div class="actionbar" id="actionbar">
         <span class="sel-count" id="selCount"></span>
         <select class="btn sm" id="bulkMove" data-need-sel></select>
-        <label class="show-time-toggle" title="Show each guest's seat number at their table"><input type="checkbox" id="showSeatToggle" checked> Show seat</label>
-        <label class="show-time-toggle" title="Show the time each guest checked in"><input type="checkbox" id="showTimeToggle"> Show checked-in time</label>
+        <label class="show-time-toggle" title="Show each guest's seat number at their table"><input type="checkbox" id="showSeatToggle" checked> Seat</label>
+        <label class="show-time-toggle" title="Show the time each guest checked in"><input type="checkbox" id="showTimeToggle"> Checked-in time</label>
         <span class="grow"></span>
       </div>
 
@@ -191,6 +198,7 @@
             <th data-sort="table" class="c-table">Table</th>
             <th data-sort="oic" class="c-oic">OIC</th>
             <th data-sort="status" class="c-status">Status</th>
+            <th data-sort="dinner" class="c-dinner" title="Their answer to the dining question at check-in">Dining</th>
             <th class="c-act"></th>
           </tr></thead>
           <tbody id="guestTbody"></tbody>
@@ -287,6 +295,6 @@
 <div id="dragImg"></div>
 <input type="file" id="fileInput" hidden>
 
-<script src="app.js?v=20261216j"></script>
+<script src="app.js?v=20261218i"></script>
 </body>
 </html>
