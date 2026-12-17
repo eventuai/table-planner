@@ -665,6 +665,7 @@ function visibleGuests() {
     case 'multi': gs = gs.filter(g => ui.fStatuses.some(k => chipMatch(g, k))); break;          // several chips (Shift/⌘-click)
     case 'minus': gs = gs.filter(g => !ui.fStatuses.some(k => chipMatch(g, k, 'all'))); break;  // All with chips struck out
     case 'followup': gs = gs.filter(inFollowup); break;
+    case 'nodining': gs = gs.filter(listHidden); break;   // only while all guests are shown (show all)
   }
   if (ui.org !== 'all') gs = gs.filter(g => (g.org || '') === ui.org);
   if (ui.remark !== 'all') gs = gs.filter(g => remarkMatch(g, ui.remark));
@@ -1132,7 +1133,9 @@ function renderFilterChips() {
     absent: count(g => chipKey(g) === 'absent'),
     followup: count(inFollowup),
     standby: count(g => g.type === 'standby' && !g.table),
+    nodining: count(listHidden),
   };
+  $('#filterChips [data-filter="nodining"]').hidden = ui.dineView !== 'all';   // the No dining chip: only with show all
   $$('#filterChips [data-filter]').forEach(b => {
     // 'minus' (Shift/⌘-click from All): All stays on, struck-out chips are crossed through
     // in OIC follow-up, Pending / Absent struck out of it are crossed through the same way
@@ -3078,7 +3081,10 @@ $('#seatNoToggle').addEventListener('change', e => { ui.mapSeatNo = e.target.che
 $('#showSeatToggle').addEventListener('change', e => { ui.showSeat = e.target.checked; savePrefs(); applyShowTime(); });
 $('#listFoot').addEventListener('click', e => {   // "show all" / "hide them": the guests not staying for dinner
   const b = e.target.closest('[data-nodinner]');
-  if (b) { ui.dineView = b.dataset.nodinner; filtersChanged(); }
+  if (!b) return;
+  ui.dineView = b.dataset.nodinner;
+  if (ui.dineView === 'hide' && ui.filter === 'nodining') ui.filter = 'all';   // its chip goes with them
+  filtersChanged();
 });
 applyShowTime();
 $('#ckWork').addEventListener('change', e => {

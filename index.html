@@ -24,7 +24,7 @@
 </script>
 <title>RSVP Table Planner</title>
 <!-- ?v= : change it whenever app.js or styles.css change, so browsers can't mix a new page with old cached files -->
-<link rel="stylesheet" href="styles.css?v=20261218i">
+<link rel="stylesheet" href="styles.css?v=20261218j">
 </head>
 <body class="mode-live">
 
@@ -176,6 +176,7 @@
         <button data-filter="absent" title="Shift/⌘-click to add or take away this status · in OIC follow-up, Shift/⌘-click leaves these guests out"><span class="seat-sw absent"></span>Absent <i></i></button>
         <button data-filter="standby" title="Unseated standby guests · Shift/⌘-click to add or take away"><span class="seat-sw sb"></span>Standby pool <i></i></button>
         <button data-filter="followup" title="Pending + absent guests grouped by OIC · Shift/⌘-click Pending or Absent to leave those guests out">OIC follow-up <i></i></button>
+        <button data-filter="nodining" title="Checked-in guests who said no to dining (double-click Dining to change an answer)" hidden>No dining <i></i></button>
       </div>
       <div class="chips sub" id="groupChips" hidden></div>
 
@@ -295,6 +296,6 @@
 <div id="dragImg"></div>
 <input type="file" id="fileInput" hidden>
 
-<script src="app.js?v=20261218i"></script>
+<script src="app.js?v=20261218j"></script>
 </body>
 </html>
